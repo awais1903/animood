@@ -32,6 +32,7 @@ body{
 a{color:var(--accent-3)}
 button{font-family:inherit;cursor:pointer}
 img{display:block;max-width:100%}
+[hidden]{display:none!important}
 
 /* ---------- animated background ---------- */
 .bg{position:fixed;inset:0;z-index:-2;overflow:hidden;background:
