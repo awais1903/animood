@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- Security: Content-Security-Policy — only self, the Jikan API,
+     MyAnimeList's image CDN, YouTube's no-cookie embeds and Google Fonts. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://cdn.myanimelist.net; connect-src 'self' https://api.jikan.moe; frame-src https://www.youtube-nocookie.com; base-uri 'self'; form-action 'self'; object-src 'none'">
+
+<title>AniMood — Find anime that fits your mood</title>
+<meta name="description" content="AniMood recommends anime based on your mood. Pick a vibe or describe it in your own words — English or Roman Urdu — and get matched anime with posters, ratings, age badges and trailers. Data from MyAnimeList via the Jikan API.">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#07060e">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AniMood">
+<meta property="og:title" content="AniMood — Find anime that fits your mood">
+<meta property="og:description" content="Pick a mood or describe it in your own words — AniMood finds the perfect anime for right now. Posters, ratings, age badges and trailers included.">
+<meta property="og:url" content="https://YOUR-SITE.netlify.app/">
+<meta property="og:image" content="https://YOUR-SITE.netlify.app/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="AniMood — Find anime that fits your mood">
+<meta name="twitter:description" content="Pick a mood or describe it in your own words — AniMood finds the perfect anime for right now.">
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎭</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Animated background -->
+<div class="bg" aria-hidden="true">
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+  <canvas id="particles"></canvas>
+  <div class="bg-grid"></div>
+</div>
+
+<!-- Custom cursor glow (desktop only, enabled by JS) -->
+<div id="cursor-glow" aria-hidden="true"></div>
+
+<header class="site-header">
+  <a class="logo" href="#" id="logo-home">Ani<span>Mood</span></a>
+  <div class="safe-badge" title="AniMood only ever shows family-friendly results">
+    <span class="safe-dot"></span> Safe Mode always ON
+  </div>
+</header>
+
+<main>
+  <!-- ============ MOOD PICKER ============ -->
+  <section id="picker" class="view active">
+    <div class="hero reveal">
+      <p class="hero-kicker">✦ your mood. your anime. ✦</p>
+      <h1>What are you<br><span class="grad-text">in the mood for?</span></h1>
+      <p class="hero-sub">Pick a vibe — or describe it in your own words — and AniMood will dig through thousands of anime to find your perfect match.</p>
+    </div>
+
+    <div class="mood-grid reveal" id="mood-grid" role="radiogroup" aria-label="Choose a mood"><!-- chips injected by JS --></div>
+
+    <div class="or-divider reveal"><span>or describe it in your own words</span></div>
+
+    <div class="describe reveal">
+      <label class="describe-label" for="mood-text">Describe what you feel like watching</label>
+      <textarea id="mood-text" rows="4" maxlength="500" autocomplete="off" spellcheck="false"
+        placeholder="Write a whole paragraph if you like — English ya Roman Urdu, dono chalega!&#10;e.g. “Mujhe kuch aisa chahiye jo rula de, lekin romance na ho… Naruto jesa kuch, short series, best rated.”"></textarea>
+      <div class="describe-foot">
+        <p class="describe-hint">Try: <em>cry, funny, dark, cozy, mind-blowing, school life, vampires, robots…</em> Negations work too — <em>“no romance”</em>, <em>“horror nahi chahiye”</em>. And try <em>“Naruto jesa”</em> for similar picks.</p>
+        <span class="char-count" id="char-count">0 / 500</span>
+      </div>
+    </div>
+
+    <div class="controls reveal">
+      <div class="control">
+        <span class="control-label" id="length-label">Series length</span>
+        <div class="segmented" id="length-control" role="radiogroup" aria-labelledby="length-label">
+          <button type="button" data-length="any" class="seg active">Any</button>
+          <button type="button" data-length="short" class="seg">Short · ≤13 eps</button>
+          <button type="button" data-length="medium" class="seg">Medium · 14–30</button>
+          <button type="button" data-length="long" class="seg">Long · 30+</button>
+        </div>
+      </div>
+
+      <div class="control">
+        <label class="control-label" for="score-range">Minimum rating
+          <span class="score-value" id="score-value">Any score</span>
+        </label>
+        <input type="range" id="score-range" min="0" max="9" step="0.5" value="0">
+        <div class="range-ticks"><span>Any</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
+      </div>
+    </div>
+
+    <div class="actions reveal">
+      <button type="button" id="find-btn" class="btn btn-primary">Find my anime ✨</button>
+      <button type="button" id="surprise-btn" class="btn btn-ghost">🎲 Surprise me</button>
+    </div>
+
+    <p class="status-line" id="picker-status" role="status"></p>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section id="results" class="view">
+    <div class="results-head">
+      <div>
+        <p class="results-kicker">now showing</p>
+        <h2 id="results-title">Your matches</h2>
+        <p class="results-sub" id="results-sub"></p>
+      </div>
+      <div class="results-actions">
+        <button type="button" id="reshuffle-btn" class="btn btn-ghost btn-small">🔀 Shuffle</button>
+        <button type="button" id="new-mood-btn" class="btn btn-primary btn-small">🎭 New mood</button>
+      </div>
+    </div>
+
+    <div class="understood" id="understood" hidden>
+      <span class="understood-label">🧠 I understood:</span>
+      <span class="understood-chips" id="understood-chips"></span>
+    </div>
+
+    <p class="status-line" id="results-status" role="status"></p>
+    <div class="cards" id="cards"></div>
+    <div class="load-more-wrap">
+      <button type="button" id="load-more-btn" class="btn btn-ghost" hidden>Load more</button>
+    </div>
+  </section>
+</main>
+
+<!-- ============ DETAIL MODAL ============ -->
+<div class="modal-backdrop" id="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <button type="button" class="modal-close" id="modal-close" aria-label="Close">✕</button>
+    <div class="modal-media">
+      <img id="modal-img" alt="">
+      <div class="modal-media-fade"></div>
+      <div class="modal-title-wrap">
+        <h3 id="modal-title"></h3>
+        <p id="modal-title-jp" class="modal-title-jp"></p>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="modal-stats" id="modal-stats"></div>
+      <div class="modal-genres" id="modal-genres"></div>
+      <p class="modal-synopsis" id="modal-synopsis"></p>
+      <div class="modal-trailer" id="modal-trailer" hidden>
+        <h4>Official trailer</h4>
+        <div class="trailer-frame"><iframe id="modal-iframe" title="Official trailer" loading="lazy"
+          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+          allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen
+          referrerpolicy="no-referrer"></iframe></div>
+      </div>
+      <div class="modal-actions">
+        <a id="modal-mal-link" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">More info / where to watch ↗</a>
+      </div>
+      <p class="modal-note">The “More info” button opens this anime’s MyAnimeList page, which lists official streaming availability for your region.</p>
+    </div>
+  </div>
+</div>
+
+<footer class="site-footer">
+  <p><strong>AniMood</strong> — made for anime fans, by a fan.</p>
+  <p class="footer-fine">All anime data, posters and scores come from <a href="https://myanimelist.net" target="_blank" rel="noopener noreferrer">MyAnimeList</a> via the free <a href="https://jikan.moe" target="_blank" rel="noopener noreferrer">Jikan API</a>. AniMood does <strong>not</strong> host, store or stream any anime. Trailers are embedded from their official YouTube uploads and belong to their respective owners. Safe Mode is always on — only family-friendly results are shown. AniMood has no accounts, no database and stores no personal data — by design, there is nothing to steal.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
