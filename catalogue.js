@@ -10,6 +10,7 @@
    for every entry — adult/hentai entries were excluded entirely
    during conversion. No poster/image URLs are included.
    Loaded lazily by app.js only; the app works without this file.
+   Regenerate with: node scripts/rebuild-catalogue.mjs
    ================================================================ */
 window.ANIMOOD_CATALOGUE = (function () {
   var GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Historical","Horror","Mecha","Military","Music","Mystery","Parody","Psychological","Romance","School","Sci-Fi","Slice of Life","Sports","Supernatural","Suspense"];

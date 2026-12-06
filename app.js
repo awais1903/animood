@@ -1,8 +1,11 @@
 /* ============================================================
    AniMood — mood-based anime finder
-   Data: Jikan API v4 (MyAnimeList data) — free, no key needed.
-   Everything runs client-side. No backend, no accounts, no
-   stored personal data, no API keys or secrets anywhere.
+   Data: Jikan API v4 (MyAnimeList data) — free, no key needed,
+   with a fully offline built-in catalogue as fallback.
+   No accounts and no API keys or secrets anywhere. The only
+   server storage is the optional website-rating box: an
+   anonymous visitor id plus whatever name/comment a visitor
+   chooses to leave with their stars (see the ratings section).
 
    Safe Mode is ALWAYS on: every request uses sfw=true and all
    results are double-filtered client-side, so adult titles
@@ -44,6 +47,14 @@ const MOODS = [
     genres: ["Romance", "School"] },
   { key: "scary",      emoji: "👻", label: "Scary",           sub: "horror & supernatural",
     genres: ["Horror", "Supernatural"] },
+  { key: "happy",      emoji: "😊", label: "Happy vibes",     sub: "feel-good & uplifting",
+    genres: ["Comedy", "Slice of Life"] },
+  { key: "motivated",  emoji: "🔥", label: "Get me motivated", sub: "hype & never give up",
+    genres: ["Sports", "Action"] },
+  { key: "nostalgic",  emoji: "📼", label: "Nostalgic classics", sub: "90s & 2000s throwbacks",
+    genres: ["Action", "Adventure"], endDate: "2009-12-31" },
+  { key: "comfort",    emoji: "🧸", label: "Comfort watch",   sub: "healing for heavy hearts",
+    genres: ["Slice of Life", "Drama"] },
 ];
 const MOOD_BY_KEY = Object.fromEntries(MOODS.map(m => [m.key, m]));
 
@@ -76,6 +87,20 @@ const MOOD_WORDS = [
   { mood: "scary", phrases: ["scary", "horror", "ghost", "ghosts", "creepy", "haunted", "demon",
     "demons", "vampire", "vampires", "zombie", "zombies", "terrifying", "spooky", "darawna",
     "darawni", "bhoot", "khauf", "paranormal"] },
+  { mood: "happy", phrases: ["feel good", "feel-good", "uplifting", "cheer me up", "cheer up",
+    "cheerful", "joyful", "happy", "happiness", "positive vibes", "good vibes", "mood acha",
+    "mood acha karna", "dil khush", "khush", "khushi", "khushgawar", "masti"] },
+  { mood: "motivated", phrases: ["motivation chahiye", "motivate me", "get me motivated",
+    "motivated", "motivation", "motivational", "inspire me", "inspirational", "inspiration",
+    "never give up", "give up nahi", "perseverance", "determination", "hustle", "grind",
+    "hosla", "hosla chahiye", "mehnat", "kaamyaabi", "kamyaabi", "success", "underdog",
+    "training arc", "work hard", "jeetna hai"] },
+  { mood: "nostalgic", phrases: ["purani yaadein", "bachpan ki yaadein", "bachpan ki yaad",
+    "nostalgic", "nostalgia", "throwback", "childhood", "bachpan", "yaadein", "old memories",
+    "90s anime", "2000s anime", "retro vibes", "classic anime", "old school"] },
+  { mood: "comfort", phrases: ["comfort watch", "comforting", "comfort show", "feeling alone",
+    "akelapan", "akela", "akele", "lonely", "loneliness", "tanhai", "tanha", "soothing",
+    "gentle", "dil halka", "mann halka", "heavy heart", "healing vibes", "warm hug"] },
 ];
 
 /* Direct vibe/genre words → Jikan genre or theme name. */
@@ -1181,7 +1206,7 @@ async function understandParagraph(rawText) {
 
   /* --- era cues --- */
   const thisYear = new Date().getFullYear();
-  if (/\b(old|classic|classics|retro|purana|purani|90s|80s|vintage)\b/i.test(clean)) {
+  if (/\b(old|classic|classics|retro|purana|purani|90s|80s|vintage|nostalgic|nostalgia|throwback|bachpan)\b/i.test(clean)) {
     spec.endDate = "2009-12-31";
     understood.push({ text: "Classics (before 2010)" });
   } else if (/\b(new|latest|recent|naya|nayi|naye|modern|fresh)\b/i.test(clean)) {
@@ -1218,12 +1243,18 @@ function specFromChips(mood) {
   const spec = emptySpec();
   spec.source = "chips";
   spec.label = `${mood.emoji} ${mood.label}`;
-  spec.sub = `Top-rated ${mood.sub} anime, matched live from MyAnimeList.`;
+  spec.sub = `Top-rated ${mood.sub} anime, picked for your mood.`;
   spec.genreIds = resolveGenreIds(mood.genres, 2);
   spec.genreNames = [...mood.genres];
+  // A mood may pin an era (e.g. nostalgic classics = before 2010);
+  // both the live query and the local fallback honour these dates.
+  if (mood.startDate) spec.startDate = mood.startDate;
+  if (mood.endDate) spec.endDate = mood.endDate;
   spec.length = state.length;
   spec.minScore = state.minScore;
   spec.understood = [{ text: `${mood.emoji} ${mood.label}` }];
+  if (mood.endDate) spec.understood.push({ text: "Classics (before 2010)" });
+  if (mood.startDate) spec.understood.push({ text: "Recent picks" });
   if (state.length !== "any") {
     spec.understood.push({ text: { short: "Short (≤13 eps)", medium: "Medium (14–30 eps)", long: "Long (30+ eps)" }[state.length] });
   }
@@ -1262,9 +1293,9 @@ function buildQuery(spec, page) {
 
 function friendlyError(err) {
   if (err && err.message === "RATE_LIMIT") {
-    return "The anime database is getting a lot of requests right now 😅 Give it a few seconds and tap again.";
+    return "Lots of fans are searching right now 😅 Give it a few seconds and tap again.";
   }
-  return "Couldn't reach the anime database. Check your internet and try again in a moment.";
+  return "Something went wrong while searching — check your internet and try again in a moment.";
 }
 
 /* ================================================================
@@ -1351,8 +1382,8 @@ async function applyLocalFallback(spec, statusEl) {
   if (spec.shuffle) shuffleInPlace(state.results);
   renderCards();
   setStatus(statusEl, relaxed
-    ? "Live data is having trouble — showing AniMood's built-in top picks ⭐"
-    : "Live data is having trouble — showing AniMood's built-in picks ⭐", false);
+    ? "AniMood's own top picks for you ⭐"
+    : "AniMood's own picks for you ⭐", false);
   return true;
 }
 
@@ -1670,7 +1701,7 @@ async function onFind() {
     if (sanitizeText(rawText).length >= 3) {
       const spec = await understandParagraph(rawText);
       spec.label = "Picked from your words";
-      spec.sub = "Matched live from MyAnimeList based on what you described.";
+      spec.sub = "Matched to what you described.";
       if (!spec.genreIds.length && !spec.type && spec.minScore <= 0 && !spec.startDate && !spec.endDate) {
         spec.fallback = false; // runSearch will relax to top-rated picks if needed
         spec.understood.push({ text: "No specific mood spotted — showing top-rated picks" });
@@ -1798,8 +1829,159 @@ function initCursorGlow() {
   })();
 }
 
+/* ================================================================
+   WEBSITE RATINGS — visitors rate AniMood itself (1–5 stars,
+   optional name + comment). Stored server-side in Netlify Blobs
+   via /api/rate + /api/ratings (see netlify/functions/api.mts).
+   One rating per anonymous visitorId; re-rating replaces it.
+   If the API is unreachable the section says so honestly and
+   never invents numbers. All rendering is textContent-only.
+   ================================================================ */
+const VISITOR_KEY = "animood_visitor_id";
+const RATED_KEY = "animood_my_rating";
+function createUuid() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+function getVisitorId() {
+  try {
+    const existing = localStorage.getItem(VISITOR_KEY);
+    if (existing) return existing;
+    const id = createUuid();
+    localStorage.setItem(VISITOR_KEY, id);
+    return id;
+  } catch (e) {
+    // Storage unavailable (private mode): a per-session id still
+    // satisfies the API.
+    return createUuid();
+  }
+}
+
+const ratingState = { selected: 0, submitting: false, loaded: false };
+function starString(n) { return "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n); }
+
+function renderRatingsSummary(data) {
+  const box = document.getElementById("rate-summary");
+  const recent = document.getElementById("rate-recent");
+  if (!box) return;
+  box.replaceChildren();
+  recent.replaceChildren();
+  if (!data || typeof data.count !== "number") {
+    box.appendChild(el("p", "rate-unavailable",
+      "Ratings are unavailable right now — please check back later."));
+    return;
+  }
+  ratingState.loaded = true;
+  if (data.count === 0) {
+    box.appendChild(el("p", "rate-empty",
+      "No ratings yet — be the first to rate AniMood! ⭐"));
+  } else {
+    const avg = typeof data.average === "number" ? data.average : 0;
+    const line = el("p", "rate-avg");
+    line.appendChild(el("span", "rate-avg-stars", starString(Math.round(avg))));
+    line.appendChild(el("span", "rate-avg-num", `${avg.toFixed(1)} / 5`));
+    box.appendChild(line);
+    box.appendChild(el("p", "rate-count",
+      `from ${data.count} ${data.count === 1 ? "visitor" : "visitors"}`));
+  }
+  for (const r of (Array.isArray(data.recent) ? data.recent : [])) {
+    const item = el("div", "rate-comment");
+    const head = el("p", "rate-comment-head");
+    head.appendChild(el("span", "rate-comment-stars", starString(r.stars || 0)));
+    head.appendChild(el("span", "rate-comment-name", r.name || "Anonymous fan"));
+    item.appendChild(head);
+    if (r.comment) item.appendChild(el("p", "rate-comment-text", r.comment));
+    recent.appendChild(item);
+  }
+}
+
+async function loadRatings() {
+  try {
+    const res = await fetch("/api/ratings", { headers: { "Accept": "application/json" } });
+    if (!res.ok) throw new Error("HTTP_" + res.status);
+    renderRatingsSummary(await res.json());
+  } catch (e) {
+    renderRatingsSummary(null);
+  }
+}
+
+function paintStarPicker() {
+  document.querySelectorAll(".star-btn").forEach(btn => {
+    const v = Number(btn.dataset.value);
+    btn.classList.toggle("on", v <= ratingState.selected);
+    btn.setAttribute("aria-checked", v === ratingState.selected ? "true" : "false");
+  });
+  const mine = document.getElementById("rate-mine");
+  if (mine) {
+    mine.textContent = ratingState.selected
+      ? `Your rating: ${starString(ratingState.selected)} — tap again or submit to change it anytime.`
+      : "";
+  }
+}
+
+function initRatings() {
+  const form = document.getElementById("rate-form");
+  if (!form) return;
+  try {
+    const prev = Number(localStorage.getItem(RATED_KEY));
+    if (prev >= 1 && prev <= 5) ratingState.selected = prev;
+  } catch (e) { /* storage unavailable — picker just starts empty */ }
+  document.querySelectorAll(".star-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      ratingState.selected = Number(btn.dataset.value);
+      paintStarPicker();
+    });
+  });
+  paintStarPicker();
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const status = document.getElementById("rate-status");
+    if (ratingState.submitting) return;
+    if (!ratingState.selected) {
+      setStatus(status, "Tap a star first — how many does AniMood deserve? ⭐", false, true);
+      return;
+    }
+    ratingState.submitting = true;
+    const submitBtn = document.getElementById("rate-submit");
+    if (submitBtn) submitBtn.disabled = true;
+    setStatus(status, "Saving your rating…", true);
+    try {
+      const name = document.getElementById("rate-name").value.trim().slice(0, 40);
+      const comment = document.getElementById("rate-comment-input").value.trim().slice(0, 300);
+      const res = await fetch("/api/rate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({
+          stars: ratingState.selected,
+          name: name || undefined,
+          comment: comment || undefined,
+          visitorId: getVisitorId(),
+        }),
+      });
+      if (!res.ok) throw new Error("HTTP_" + res.status);
+      await res.json().catch(() => null);
+      try { localStorage.setItem(RATED_KEY, String(ratingState.selected)); } catch (err) {}
+      setStatus(status, "Shukriya! Your rating is in. 💜", false);
+      loadRatings();
+    } catch (err) {
+      setStatus(status, "Ratings are unavailable right now — your rating couldn't be saved. Please try again later.", false, true);
+    } finally {
+      ratingState.submitting = false;
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+  loadRatings();
+}
+
 /* ---------- Init ---------- */
 renderMoodChips();
+initRatings();
 initControls();
 initParticles();
 initCursorGlow();

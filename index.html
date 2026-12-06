@@ -9,7 +9,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://cdn.myanimelist.net; connect-src 'self' https://api.jikan.moe; frame-src https://www.youtube-nocookie.com; base-uri 'self'; form-action 'self'; object-src 'none'">
 
 <title>AniMood — Find anime that fits your mood</title>
-<meta name="description" content="AniMood recommends anime based on your mood. Pick a vibe or describe it in your own words — English or Roman Urdu — and get matched anime with posters, ratings, age badges and trailers. Data from MyAnimeList via the Jikan API.">
+<meta name="description" content="AniMood recommends anime based on your mood. Pick a vibe or describe it in your own words — English or Roman Urdu — and get matched anime with posters, ratings, age badges and trailers.">
 <meta name="robots" content="index, follow">
 <meta name="theme-color" content="#07060e">
 
@@ -18,8 +18,8 @@
 <meta property="og:site_name" content="AniMood">
 <meta property="og:title" content="AniMood — Find anime that fits your mood">
 <meta property="og:description" content="Pick a mood or describe it in your own words — AniMood finds the perfect anime for right now. Posters, ratings, age badges and trailers included.">
-<meta property="og:url" content="https://YOUR-SITE.netlify.app/">
-<meta property="og:image" content="https://YOUR-SITE.netlify.app/og-image.png">
+<meta property="og:url" content="https://animood-app.netlify.app/">
+<meta property="og:image" content="https://animood-app.netlify.app/hero-art.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="AniMood — Find anime that fits your mood">
 <meta name="twitter:description" content="Pick a mood or describe it in your own words — AniMood finds the perfect anime for right now.">
@@ -45,7 +45,22 @@
 <div id="cursor-glow" aria-hidden="true"></div>
 
 <header class="site-header">
-  <a class="logo" href="#" id="logo-home">Ani<span>Mood</span></a>
+  <a class="logo" href="#" id="logo-home" aria-label="AniMood — home">
+    <svg class="logo-mark" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="logo-grad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#ff4d8d"/>
+          <stop offset=".55" stop-color="#8b5cf6"/>
+          <stop offset="1" stop-color="#22d3ee"/>
+        </linearGradient>
+      </defs>
+      <circle cx="24" cy="24" r="15.5" fill="none" stroke="url(#logo-grad)" stroke-width="3.4"/>
+      <ellipse cx="24" cy="24" rx="21.5" ry="8.6" fill="none" stroke="url(#logo-grad)" stroke-width="2.2" opacity=".65" transform="rotate(-18 24 24)"/>
+      <path d="M24 15.2l2.35 4.98 5.48.66-4.03 3.77.95 5.42L24 27.3l-4.75 2.73.95-5.42-4.03-3.77 5.48-.66z" fill="url(#logo-grad)"/>
+      <circle cx="40.5" cy="9" r="2.1" fill="#ffd166"/>
+    </svg>
+    <span class="logo-word">Ani<span class="logo-grad-text">Mood</span></span>
+  </a>
   <div class="safe-badge" title="AniMood only ever shows family-friendly results">
     <span class="safe-dot"></span> Safe Mode always ON
   </div>
@@ -55,6 +70,7 @@
   <!-- ============ MOOD PICKER ============ -->
   <section id="picker" class="view active">
     <div class="hero reveal">
+      <div class="hero-art" aria-hidden="true"></div>
       <p class="hero-kicker">✦ your mood. your anime. ✦</p>
       <h1>What are you<br><span class="grad-text">in the mood for?</span></h1>
       <p class="hero-sub">Pick a vibe — or describe it in your own words — and AniMood will dig through thousands of anime to find your perfect match.</p>
@@ -127,6 +143,34 @@
       <button type="button" id="load-more-btn" class="btn btn-ghost" hidden>Load more</button>
     </div>
   </section>
+
+  <!-- ============ RATE ANIMOOD ============ -->
+  <section id="rate" class="rate-section reveal" aria-labelledby="rate-title">
+    <div class="rate-card">
+      <p class="results-kicker">enjoying animood?</p>
+      <h2 id="rate-title">Rate AniMood ⭐</h2>
+      <div id="rate-summary" class="rate-summary">
+        <p class="rate-loading">Loading ratings…</p>
+      </div>
+      <div id="rate-recent" class="rate-recent"></div>
+      <form id="rate-form" class="rate-form" novalidate>
+        <div class="star-picker" role="radiogroup" aria-label="Your star rating">
+          <button type="button" class="star-btn" data-value="1" role="radio" aria-checked="false" aria-label="1 star">★</button>
+          <button type="button" class="star-btn" data-value="2" role="radio" aria-checked="false" aria-label="2 stars">★</button>
+          <button type="button" class="star-btn" data-value="3" role="radio" aria-checked="false" aria-label="3 stars">★</button>
+          <button type="button" class="star-btn" data-value="4" role="radio" aria-checked="false" aria-label="4 stars">★</button>
+          <button type="button" class="star-btn" data-value="5" role="radio" aria-checked="false" aria-label="5 stars">★</button>
+        </div>
+        <p class="rate-mine" id="rate-mine"></p>
+        <div class="rate-fields">
+          <input type="text" id="rate-name" maxlength="40" autocomplete="off" placeholder="Your name (optional)">
+          <input type="text" id="rate-comment-input" maxlength="300" autocomplete="off" placeholder="Say something nice… (optional)">
+        </div>
+        <button type="submit" id="rate-submit" class="btn btn-primary btn-small">Submit rating</button>
+        <p class="status-line" id="rate-status" role="status"></p>
+      </form>
+    </div>
+  </section>
 </main>
 
 <!-- ============ DETAIL MODAL ============ -->
@@ -155,14 +199,13 @@
       <div class="modal-actions">
         <a id="modal-mal-link" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">More info / where to watch ↗</a>
       </div>
-      <p class="modal-note">The “More info” button opens this anime’s MyAnimeList page, which lists official streaming availability for your region.</p>
+      <p class="modal-note">The “More info” button opens this anime’s full details page, which lists official streaming availability for your region.</p>
     </div>
   </div>
 </div>
 
 <footer class="site-footer">
-  <p><strong>AniMood</strong> — made for anime fans, by a fan.</p>
-  <p class="footer-fine">All anime data, posters and scores come from <a href="https://myanimelist.net" target="_blank" rel="noopener noreferrer">MyAnimeList</a> via the free <a href="https://jikan.moe" target="_blank" rel="noopener noreferrer">Jikan API</a>. AniMood does <strong>not</strong> host, store or stream any anime. Trailers are embedded from their official YouTube uploads and belong to their respective owners. Safe Mode is always on — only family-friendly results are shown. AniMood has no accounts, no database and stores no personal data — by design, there is nothing to steal.</p>
+  <p>© 2026 AniMood. All rights reserved.</p>
 </footer>
 
 <script src="app.js"></script>
