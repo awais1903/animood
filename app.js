@@ -118,6 +118,167 @@ const FALLBACK_GENRE_IDS = {
   "Supernatural": 14, "Suspense": 15,
 };
 
+/* ================================================================
+   BUILT-IN FALLBACK CATALOGUE
+   A hand-picked local dataset used ONLY when the Jikan API
+   cannot be reached (down, timeout, rate-limited). Entries are
+   shaped like Jikan objects so the normal rendering, length,
+   score and safety logic works unchanged. There are deliberately
+   NO poster/image URLs here (nothing fabricated): cards render a
+   CSS-gradient poster with the title initial instead, and the
+   detail modal simply omits trailer / studio / MAL-link fields.
+   mal_id values are synthetic negatives so they can never clash
+   with real MyAnimeList IDs. All titles are SFW — Safe Mode rules
+   apply to this list exactly as to live data.
+   ================================================================ */
+const fb = (title, genres, score, episodes, year, rating, type, synopsis) => ({
+  _fb: true, title, title_english: title, score, episodes, year, rating, type,
+  synopsis, genres: genres.map(name => ({ name })),
+});
+const FALLBACK_ANIME = [
+  fb("Naruto", ["Action", "Adventure"], 8.0, 220, 2002, "PG-13", "TV",
+    "A loud, lonely orphan ninja trains relentlessly to earn his village's respect and one day lead it as Hokage."),
+  fb("Attack on Titan", ["Action", "Drama", "Suspense"], 8.6, 89, 2013, "R", "TV",
+    "Humanity cowers behind giant walls from man-eating Titans — until one attack shatters the peace and a boy swears revenge."),
+  fb("Death Note", ["Psychological", "Suspense", "Supernatural"], 8.6, 37, 2006, "R", "TV",
+    "A brilliant student finds a notebook that kills anyone whose name is written in it, and a genius detective sets out to catch him."),
+  fb("Fullmetal Alchemist: Brotherhood", ["Action", "Adventure", "Drama"], 9.1, 64, 2009, "R", "TV",
+    "Two brothers who paid a terrible price for a forbidden ritual search for the Philosopher's Stone to make themselves whole again."),
+  fb("Demon Slayer: Kimetsu no Yaiba", ["Action", "Fantasy", "Supernatural"], 8.5, 63, 2019, "R", "TV",
+    "After demons slaughter his family and curse his sister, a kind-hearted boy joins the Demon Slayer Corps to hunt them and find a cure."),
+  fb("Jujutsu Kaisen", ["Action", "Supernatural", "School"], 8.6, 47, 2020, "R", "TV",
+    "A student swallows a cursed finger to save his friends and ends up sharing his body with the King of Curses himself."),
+  fb("Spy x Family", ["Action", "Comedy", "Slice of Life"], 8.5, 37, 2022, "PG-13", "TV",
+    "A spy, an assassin and a telepath child fake a family for a mission — and slowly, secretly, become a real one."),
+  fb("Your Name", ["Romance", "Drama", "Supernatural"], 8.9, 1, 2016, "PG-13", "Movie",
+    "A Tokyo boy and a small-town girl keep waking up in each other's bodies, racing against time and fate to finally meet."),
+  fb("Spirited Away", ["Adventure", "Fantasy", "Supernatural"], 8.8, 1, 2001, "PG", "Movie",
+    "A girl stumbles into a bathhouse for spirits and must work there to free her parents, who have been turned into pigs."),
+  fb("One Piece", ["Action", "Adventure", "Comedy", "Fantasy"], 8.7, null, 1999, "PG-13", "TV",
+    "A rubber-bodied pirate captain and his loyal crew sail the Grand Line chasing the legendary One Piece treasure."),
+  fb("Bleach", ["Action", "Adventure", "Supernatural"], 8.2, 366, 2004, "PG-13", "TV",
+    "A teenager who can see ghosts becomes a Soul Reaper and defends the living and the dead from corrupted spirits."),
+  fb("Hunter x Hunter (2011)", ["Action", "Adventure", "Fantasy"], 9.0, 148, 2011, "PG-13", "TV",
+    "A boy takes the deadly Hunter Exam to find his father, making friends — and meeting men and monsters far darker than expected."),
+  fb("Vinland Saga", ["Action", "Adventure", "Drama", "Historical"], 8.8, 48, 2019, "R", "TV",
+    "A young Viking raised on revenge slowly learns the true cost of violence on a brutal road toward redemption."),
+  fb("Berserk (1997)", ["Action", "Drama", "Horror", "Supernatural"], 8.7, 25, 1997, "R+", "TV",
+    "A lone swordsman joins a mercenary band whose charismatic leader's ambition drags them all toward a horrifying fate."),
+  fb("Made in Abyss", ["Adventure", "Drama", "Fantasy", "Mystery"], 8.7, 25, 2017, "R", "TV",
+    "An orphan girl and a robot boy descend into a beautiful, merciless chasm from which no one returns unchanged."),
+  fb("Steins;Gate", ["Sci-Fi", "Psychological", "Suspense", "Drama"], 9.1, 24, 2011, "PG-13", "TV",
+    "A self-proclaimed mad scientist accidentally invents time travel by text message — and every attempt to fix the past makes things worse."),
+  fb("Cowboy Bebop", ["Action", "Adventure", "Sci-Fi", "Drama"], 8.9, 26, 1998, "R", "TV",
+    "Bounty hunters drift through space chasing criminals while running from pasts that refuse to let them go."),
+  fb("Mob Psycho 100", ["Action", "Comedy", "Supernatural"], 8.7, 37, 2016, "PG-13", "TV",
+    "The world's strongest psychic is a shy schoolboy who just wants to be normal — until his emotions hit 100%."),
+  fb("One Punch Man", ["Action", "Comedy", "Parody"], 8.5, 24, 2015, "R", "TV",
+    "A hero so strong he ends every fight in a single punch is bored out of his mind and hunting for a worthy opponent."),
+  fb("Kaguya-sama: Love Is War", ["Comedy", "Romance", "School"], 8.6, 37, 2019, "PG-13", "TV",
+    "Two proud student-council geniuses are in love but refuse to confess first, turning romance into all-out psychological warfare."),
+  fb("Frieren: Beyond Journey's End", ["Adventure", "Drama", "Fantasy"], 9.3, 28, 2023, "PG-13", "TV",
+    "An elf mage who will far outlive her hero party retraces their old journey, finally learning what their short lives together meant."),
+  fb("Chainsaw Man", ["Action", "Horror", "Supernatural"], 8.5, 12, 2022, "R", "TV",
+    "A broke devil hunter merges with his chainsaw-dog devil and joins a public safety squad for food, shelter and a shot at a normal life."),
+  fb("Tokyo Ghoul", ["Action", "Horror", "Psychological", "Supernatural"], 7.8, 12, 2014, "R", "TV",
+    "A shy student becomes half-ghoul after a deadly date and is pulled into a hidden war between humans and flesh-eating ghouls."),
+  fb("Parasyte: The Maxim", ["Action", "Horror", "Psychological", "Sci-Fi"], 8.3, 24, 2014, "R", "TV",
+    "Alien parasites are quietly taking over human bodies — except one that got stuck in a teenager's right hand instead of his brain."),
+  fb("Monster", ["Drama", "Mystery", "Psychological", "Suspense"], 8.7, 74, 2004, "R+", "TV",
+    "A surgeon saves a boy's life instead of a powerful man's — and years later learns the boy grew up to be a remorseless killer."),
+  fb("Code Geass", ["Action", "Drama", "Mecha", "Sci-Fi"], 8.7, 50, 2006, "R", "TV",
+    "An exiled prince gains the power to command anyone once, and wages a masked rebellion against the empire that destroyed his family."),
+  fb("Gurren Lagann", ["Action", "Adventure", "Comedy", "Mecha"], 8.6, 27, 2007, "PG-13", "TV",
+    "Two underground villagers steal a tiny mech and drill their way to the surface — then keep going, all the way to the stars."),
+  fb("Haikyuu!!", ["Sports", "Comedy", "Drama", "School"], 8.7, 85, 2014, "PG-13", "TV",
+    "A short, hyper-determined spiker and a genius setter set out to turn a fallen volleyball team into national contenders."),
+  fb("Kuroko's Basketball", ["Sports", "Comedy", "School"], 8.2, 75, 2012, "PG-13", "TV",
+    "A nearly invisible playmaker and a fiery ace take on the five prodigies of the legendary Generation of Miracles."),
+  fb("Slam Dunk", ["Sports", "Comedy", "Drama", "School"], 8.5, 101, 1993, "PG-13", "TV",
+    "A delinquent joins the basketball team just to impress a girl — and slowly falls in love with the game itself."),
+  fb("Fruits Basket (2019)", ["Drama", "Romance", "Slice of Life", "Supernatural"], 8.6, 63, 2019, "PG-13", "TV",
+    "A kind orphan is taken in by a family cursed to turn into zodiac animals when hugged, and begins healing their broken hearts."),
+  fb("Toradora!", ["Comedy", "Drama", "Romance", "School", "Slice of Life"], 8.1, 25, 2008, "PG-13", "TV",
+    "A scary-faced softie and a pocket-sized terror team up to help each other confess to their crushes — and fall for each other instead."),
+  fb("Violet Evergarden", ["Drama", "Fantasy", "Slice of Life"], 8.7, 13, 2018, "PG-13", "TV",
+    "A former child soldier becomes a letter-writer, helping others put feelings into words while learning what 'I love you' means."),
+  fb("A Silent Voice", ["Drama", "Romance", "School"], 8.9, 1, 2016, "PG-13", "Movie",
+    "A boy who once bullied a deaf classmate grows up crushed by guilt and seeks her out to make amends."),
+  fb("Weathering With You", ["Drama", "Fantasy", "Romance"], 8.3, 1, 2019, "PG-13", "Movie",
+    "A runaway teen in endlessly rainy Tokyo meets a girl who can pray the sun back out — at a price neither of them understands."),
+  fb("Erased", ["Mystery", "Psychological", "Supernatural", "Suspense"], 8.5, 12, 2016, "R", "TV",
+    "A failed manga artist is thrown 18 years back into his childhood body to stop a kidnapping — and save his murdered mother."),
+  fb("Re:Zero - Starting Life in Another World", ["Drama", "Fantasy", "Psychological", "Suspense"], 8.2, 50, 2016, "R", "TV",
+    "A shut-in wakes in a fantasy world where every death rewinds time to a checkpoint — and he remembers every single death."),
+  fb("Mushoku Tensei: Jobless Reincarnation", ["Adventure", "Drama", "Fantasy"], 8.6, 23, 2021, "R", "TV",
+    "A jobless shut-in dies and is reborn in a world of swords and magic with his memories intact, determined to live without regrets this time."),
+  fb("Solo Leveling", ["Action", "Adventure", "Fantasy"], 8.3, 25, 2024, "R", "TV",
+    "The weakest hunter alive survives a deadly hidden dungeon and gains a mysterious system that lets him level up without limit."),
+  fb("Dandadan", ["Action", "Comedy", "Romance", "Supernatural"], 8.5, 12, 2024, "PG-13", "TV",
+    "An occult-obsessed boy and a ghost-believing girl dare each other into haunted spots and alien encounters — and total chaos follows."),
+  fb("Gintama", ["Action", "Comedy", "Parody", "Sci-Fi"], 8.9, 201, 2006, "PG-13", "TV",
+    "In an Edo ruled by aliens, a lazy samurai runs an odd-jobs shop — equal parts absurd comedy and genuinely heartbreaking arcs."),
+  fb("Black Clover", ["Action", "Adventure", "Comedy", "Fantasy"], 8.1, 170, 2017, "PG-13", "TV",
+    "A boy born with no magic in a world where magic is everything trains, screams and refuses to ever give up on becoming Wizard King."),
+  fb("Fairy Tail", ["Action", "Adventure", "Comedy", "Fantasy"], 7.6, 328, 2009, "PG-13", "TV",
+    "A fire dragon-slayer and a celestial wizard join a rowdy guild where every job turns into a friendship-powered brawl."),
+  fb("Dr. Stone", ["Adventure", "Comedy", "Sci-Fi"], 8.3, 57, 2019, "PG-13", "TV",
+    "Thousands of years after humanity turns to stone, a science genius wakes up and vows to rebuild civilisation from scratch."),
+  fb("The Promised Neverland", ["Horror", "Mystery", "Psychological", "Suspense"], 8.5, 12, 2019, "R", "TV",
+    "Three brilliant orphans discover their idyllic home is actually a farm — and they are the livestock. Their escape plan begins."),
+  fb("Psycho-Pass", ["Action", "Psychological", "Sci-Fi", "Suspense"], 8.3, 22, 2012, "R", "TV",
+    "In a future where a system judges every mind's crime potential, a rookie inspector and a so-called latent criminal hunt real monsters."),
+  fb("Banana Fish", ["Action", "Drama", "Suspense"], 8.5, 24, 2018, "R", "TV",
+    "A New York gang leader and a gentle Japanese photographer unravel the conspiracy behind a drug that drove his brother mad."),
+  fb("Given", ["Drama", "Music", "Romance", "Slice of Life"], 8.2, 11, 2019, "PG-13", "TV",
+    "A guitarist who lost his spark for music meets a quiet boy with a broken guitar — and a voice that brings it all back."),
+  fb("Horimiya", ["Comedy", "Romance", "School", "Slice of Life"], 8.2, 13, 2021, "PG-13", "TV",
+    "A popular girl and a gloomy boy discover each other's secret sides outside school and fall quietly, sweetly in love."),
+  fb("Komi Can't Communicate", ["Comedy", "Romance", "School", "Slice of Life"], 8.2, 24, 2021, "PG-13", "TV",
+    "The school's goddess has crippling social anxiety; a classmate who reads her like a book vows to help her make 100 friends."),
+  fb("Bocchi the Rock!", ["Comedy", "Music", "Slice of Life"], 8.8, 12, 2022, "PG-13", "TV",
+    "A painfully shy guitarist who only ever played alone online gets dragged into a real band — and real friendships."),
+  fb("A Place Further Than the Universe", ["Adventure", "Comedy", "Drama", "Slice of Life"], 8.5, 13, 2018, "PG-13", "TV",
+    "Four girls with almost nothing in common chase an impossible dream: a journey to Antarctica, and a youth they refuse to waste."),
+  fb("Clannad: After Story", ["Drama", "Romance", "Slice of Life", "Supernatural"], 8.9, 24, 2008, "PG-13", "TV",
+    "A delinquent and a gentle girl build a life and a family together — a story about love, loss and what it really means to grow up."),
+  fb("Your Lie in April", ["Drama", "Music", "Romance", "School"], 8.6, 22, 2014, "PG-13", "TV",
+    "A piano prodigy who can no longer hear his own playing meets a free-spirited violinist who drags him back to the stage — and into the light."),
+  fb("Assassination Classroom", ["Action", "Comedy", "School"], 8.0, 47, 2015, "PG-13", "TV",
+    "A smiley octopus who blew up the moon gives his failing class one year to kill him before he does the same to Earth."),
+  fb("The Disastrous Life of Saiki K.", ["Comedy", "School", "Supernatural"], 8.4, 120, 2016, "PG-13", "TV",
+    "An all-powerful psychic's only dream is a quiet, average life — which his ridiculous classmates make utterly impossible."),
+  fb("Nichijou: My Ordinary Life", ["Comedy", "School", "Slice of Life"], 8.5, 26, 2011, "PG-13", "TV",
+    "Everyday school life turned up to eleven: a robot schoolgirl, a talking cat and the most dramatic ordinary days ever animated."),
+  fb("Another", ["Horror", "Mystery", "Supernatural", "Suspense"], 7.5, 12, 2012, "R", "TV",
+    "A transfer student finds his class trapped in a decades-old curse that kills students one by one — and one classmate who shouldn't exist."),
+  fb("Higurashi: When They Cry", ["Horror", "Mystery", "Psychological", "Supernatural", "Suspense"], 7.9, 26, 2006, "R", "TV",
+    "A boy moves to a quiet village where the same festival night keeps ending in murder — and time itself seems to be looping."),
+  fb("Shiki", ["Drama", "Horror", "Mystery", "Supernatural"], 7.7, 22, 2010, "R", "TV",
+    "In a remote village the dead are coming back thirsty, and the line between monster and human slowly rots away."),
+  fb("Barakamon", ["Comedy", "Slice of Life"], 8.4, 12, 2014, "PG-13", "TV",
+    "A calligrapher exiled to a rural island for punching a critic is healed by sunshine, sea air and one unstoppable little girl."),
+  fb("Laid-Back Camp", ["Comedy", "Slice of Life"], 8.3, 12, 2018, "PG-13", "TV",
+    "Tents, hot springs and Mount Fuji in winter: the coziest possible argument for the simple joy of camping."),
+  fb("Mushishi", ["Adventure", "Drama", "Fantasy", "Slice of Life", "Supernatural"], 8.7, 26, 2005, "PG-13", "TV",
+    "A wandering healer crosses a misty old Japan treating people afflicted by mushi — ancient life forms somewhere between spirit and nature."),
+  fb("86 Eighty-Six", ["Action", "Drama", "Military", "Sci-Fi"], 8.7, 23, 2021, "R", "TV",
+    "A republic boasts its war is fought by unmanned drones — secretly piloted by persecuted children it refuses to call human."),
+  fb("To Your Eternity", ["Adventure", "Drama", "Fantasy", "Supernatural"], 8.4, 20, 2021, "PG-13", "TV",
+    "An immortal orb learns what it means to be human by living — and losing — the lives of everyone it meets."),
+  fb("Ranking of Kings", ["Action", "Adventure", "Fantasy"], 8.5, 23, 2021, "PG-13", "TV",
+    "A deaf, powerless little prince everyone laughs at sets out to become a great king, armed with kindness and one loyal shadow."),
+  fb("Odd Taxi", ["Drama", "Mystery", "Psychological"], 8.7, 13, 2021, "PG-13", "TV",
+    "A walrus taxi driver overhears his animal passengers' secrets, and every small story clicks into one dangerous puzzle."),
+  fb("Summer Time Rendering", ["Mystery", "Supernatural", "Suspense"], 8.5, 25, 2022, "R", "TV",
+    "A young man returns to his island hometown for a funeral and is pulled into a looping battle against shadow doubles of the people he loves."),
+  fb("Classroom of the Elite", ["Drama", "Psychological", "School"], 7.8, 12, 2017, "PG-13", "TV",
+    "In an elite school where everything is earned by merit, an unreadable student hides his true ability while quietly outplaying everyone."),
+  fb("The Apothecary Diaries", ["Drama", "Historical", "Mystery"], 8.9, 24, 2023, "PG-13", "TV",
+    "A poison-obsessed apothecary girl sold into the imperial palace keeps solving its deadliest mysteries, one small clue at a time."),
+];
+FALLBACK_ANIME.forEach((a, i) => { a.mal_id = -(i + 1); });
+
 /* ---------- State ---------- */
 const state = {
   mood: null,            // selected MOODS entry (chip path)
@@ -389,6 +550,7 @@ async function similarToSpec(title) {
     title: titleOf(base),
     malId: base.mal_id,
     genreIds: resolveGenreIds(names, 2),
+    names,
   };
 }
 
@@ -404,22 +566,41 @@ async function understandParagraph(rawText) {
   /* --- "like X" / "X jesa" --- */
   const similarTitle = extractSimilarTitle(clean.toLowerCase());
   if (similarTitle) {
+    /* If the live lookup is unavailable, borrow the genres from the
+       built-in catalogue instead, so "like X" still works offline. */
+    const borrowLocal = () => {
+      const local = findFallbackByTitle(similarTitle);
+      if (!local) return false;
+      for (const g of local.genres) {
+        if (!spec.genreNames.includes(g.name)) spec.genreNames.push(g.name);
+      }
+      spec.similarName = titleOf(local);
+      understood.push({ text: `Similar to “${titleOf(local)}”` });
+      return true;
+    };
     try {
       const sim = await similarToSpec(similarTitle);
-      if (sim && sim.genreIds.length) {
+      if (sim) {
         spec.genreIds.push(...sim.genreIds);
         spec.excludeMalIds.push(sim.malId);
+        spec.similarName = sim.title;
+        for (const n of sim.names) {
+          if (!spec.genreNames.includes(n)) spec.genreNames.push(n);
+        }
         understood.push({ text: `Similar to “${sim.title}”` });
-      } else {
+      } else if (!borrowLocal()) {
         understood.push({ text: `Couldn't find “${similarTitle}” — used your other words` });
       }
     } catch (e) {
-      understood.push({ text: `Couldn't look up “${similarTitle}” just now` });
+      if (!borrowLocal()) {
+        understood.push({ text: `Couldn't look up “${similarTitle}” just now` });
+      }
     }
   }
 
   /* --- moods & genres (with negation) --- */
   const includeNames = new Set();
+  const excludeNames = new Set();
   const moodHits = [];
   for (const hit of collectEntries(words)) {
     if (hit.kind === "mood") {
@@ -427,6 +608,7 @@ async function understandParagraph(rawText) {
       if (!mood) continue;
       if (hit.negated) {
         for (const n of mood.genres) {
+          excludeNames.add(n);
           const id = genreId(n);
           if (id !== undefined && !spec.excludeGenreIds.includes(id)) spec.excludeGenreIds.push(id);
         }
@@ -436,13 +618,15 @@ async function understandParagraph(rawText) {
         mood.genres.forEach(n => includeNames.add(n));
         understood.push({ text: `${mood.emoji} ${mood.label}` });
       }
+    } else if (hit.negated) {
+      excludeNames.add(hit.entry.name);
+      const id = genreId(hit.entry.name);
+      if (id !== undefined && !spec.excludeGenreIds.includes(id)) spec.excludeGenreIds.push(id);
+      understood.push({ text: `No ${hit.entry.name}`, exclude: true });
     } else {
       const id = genreId(hit.entry.name);
       if (id === undefined) continue;
-      if (hit.negated) {
-        if (!spec.excludeGenreIds.includes(id)) spec.excludeGenreIds.push(id);
-        understood.push({ text: `No ${hit.entry.name}`, exclude: true });
-      } else if (!includeNames.has(hit.entry.name)) {
+      if (!includeNames.has(hit.entry.name)) {
         includeNames.add(hit.entry.name);
         understood.push({ text: hit.entry.name });
       }
@@ -456,6 +640,12 @@ async function understandParagraph(rawText) {
   }
   // an excluded genre must never also be included
   spec.genreIds = spec.genreIds.filter(id => !spec.excludeGenreIds.includes(id));
+  // name-based mirrors for the local fallback catalogue
+  for (const name of includeNames) {
+    if (!spec.genreNames.includes(name)) spec.genreNames.push(name);
+  }
+  spec.excludeGenreNames = [...excludeNames];
+  spec.genreNames = spec.genreNames.filter(n => !spec.excludeGenreNames.includes(n));
 
   /* --- length cues --- */
   const numEp = clean.match(/(\d{1,3})\s*(?:episodes?|eps?|episode)/i);
@@ -503,6 +693,9 @@ function emptySpec() {
   return {
     source: "chips", label: "", sub: "", understood: [],
     genreIds: [], excludeGenreIds: [], excludeMalIds: [],
+    /* Name-based mirrors of the genre filters, used by the local
+       fallback catalogue (which has no Jikan IDs to match on). */
+    genreNames: [], excludeGenreNames: [], similarName: null,
     minScore: 0, type: null, startDate: null, endDate: null,
     length: "any", maxEpisodes: null, fallback: false,
   };
@@ -515,6 +708,7 @@ function specFromChips(mood) {
   spec.label = `${mood.emoji} ${mood.label}`;
   spec.sub = `Top-rated ${mood.sub} anime, matched live from MyAnimeList.`;
   spec.genreIds = resolveGenreIds(mood.genres, 2);
+  spec.genreNames = [...mood.genres];
   spec.length = state.length;
   spec.minScore = state.minScore;
   spec.understood = [{ text: `${mood.emoji} ${mood.label}` }];
@@ -561,6 +755,94 @@ function friendlyError(err) {
   return "Couldn't reach the anime database. Check your internet and try again in a moment.";
 }
 
+/* ================================================================
+   LOCAL FALLBACK SEARCH — runs the same spec (mood genres,
+   negations, length, min score, type, era, "similar to") against
+   the built-in catalogue when the Jikan API cannot be reached.
+   Genre matching is by name: an entry qualifies if it has at
+   least one included genre and none of the excluded ones, then
+   results are ranked by genre-match count, then score — the
+   closest local equivalent of the live query.
+   ================================================================ */
+/* Deterministic per-title gradient for poster-less (built-in)
+   entries — same title always gets the same colours. */
+function fallbackHue(anime) {
+  const t = titleOf(anime);
+  let h = 0;
+  for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 360;
+  return h;
+}
+function fallbackGradient(anime) {
+  const h = fallbackHue(anime);
+  return `linear-gradient(150deg, hsl(${h} 72% 46%), hsl(${(h + 45) % 360} 78% 32%) 55%, hsl(${(h + 95) % 360} 65% 20%))`;
+}
+function normalizeTitleText(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function findFallbackByTitle(rawTitle) {
+  const q = normalizeTitleText(rawTitle);
+  if (q.length < 2) return null;
+  for (const a of FALLBACK_ANIME) {
+    const t = normalizeTitleText(titleOf(a));
+    if (t === q || (q.length >= 3 && (t.startsWith(q) || q.startsWith(t)))) return a;
+  }
+  return null;
+}
+function searchFallbackCatalogue(spec) {
+  const include = (spec.genreNames || []).map(s => s.toLowerCase());
+  const exclude = new Set((spec.excludeGenreNames || []).map(s => s.toLowerCase()));
+  let pool = FALLBACK_ANIME.filter(a => isSafe(a));
+  pool = pool.filter(a => !a.genres.some(g => exclude.has(g.name.toLowerCase())));
+  if (spec.similarName) {
+    const sim = normalizeTitleText(spec.similarName);
+    pool = pool.filter(a => normalizeTitleText(titleOf(a)) !== sim);
+  }
+  if (spec.type) pool = pool.filter(a => a.type === spec.type);
+  if (spec.startDate) {
+    const y = parseInt(spec.startDate, 10);
+    if (!Number.isNaN(y)) pool = pool.filter(a => typeof a.year === "number" && a.year >= y);
+  }
+  if (spec.endDate) {
+    const y = parseInt(spec.endDate, 10);
+    if (!Number.isNaN(y)) pool = pool.filter(a => typeof a.year === "number" && a.year <= y);
+  }
+  pool = pool.filter(a => lengthMatches(a, spec));
+  if (spec.minScore > 0) {
+    pool = pool.filter(a => typeof a.score === "number" && a.score >= spec.minScore);
+  }
+  if (include.length) {
+    pool = pool.filter(a => a.genres.some(g => include.includes(g.name.toLowerCase())));
+  }
+  const hits = a => include.reduce((n, name) =>
+    n + (a.genres.some(g => g.name.toLowerCase() === name) ? 1 : 0), 0);
+  pool.sort((x, y) => (hits(y) - hits(x)) || ((y.score || 0) - (x.score || 0)));
+  return pool;
+}
+/* Try the built-in catalogue for a failed live search. Returns
+   true when results were rendered (with an honest note). */
+function applyLocalFallback(spec, statusEl) {
+  let found = searchFallbackCatalogue(spec);
+  let relaxed = false;
+  if (!found.length) {
+    // Relax like the live fallback does: drop the genre/type/era
+    // targeting, keep safety, exclusions, length and score.
+    found = searchFallbackCatalogue({ ...spec, genreNames: [], type: null, startDate: null, endDate: null });
+    relaxed = found.length > 0;
+  }
+  if (!found.length) return false;
+  const already = new Set(state.results.map(a => a.mal_id));
+  const fresh = found.filter(a => !already.has(a.mal_id));
+  fresh.forEach(a => state.seenIds.add(a.mal_id));
+  state.results.push(...fresh);
+  state.hasNextPage = false; // the local catalogue has no next page
+  if (spec.shuffle) shuffleInPlace(state.results);
+  renderCards();
+  setStatus(statusEl, relaxed
+    ? "Live data is having trouble — showing AniMood's built-in top picks ⭐"
+    : "Live data is having trouble — showing AniMood's built-in picks ⭐", false);
+  return true;
+}
+
 async function runSearch(spec, { append = false } = {}) {
   if (state.loading) return;
   state.loading = true;
@@ -604,6 +886,9 @@ async function runSearch(spec, { append = false } = {}) {
         fb.sub = "I couldn't find an exact match for that — so here are the highest-rated, family-friendly anime of all time instead.";
         fb.excludeGenreIds = spec.excludeGenreIds;
         fb.excludeMalIds = spec.excludeMalIds;
+        fb.genreNames = spec.genreNames;
+        fb.excludeGenreNames = spec.excludeGenreNames;
+        fb.similarName = spec.similarName;
         fb.minScore = Math.max(state.minScore, 7);
         fb.understood = [...spec.understood, { text: "Fallback: all-time top rated" }];
         state.loading = false;
@@ -616,7 +901,12 @@ async function runSearch(spec, { append = false } = {}) {
       setStatus(statusEl, "", false);
     }
   } catch (err) {
-    setStatus(statusEl, friendlyError(err), false, true);
+    // Jikan unreachable (down / timeout / rate limit / 5xx): fall
+    // back to the built-in catalogue with the same spec before
+    // giving up and showing an error.
+    if (!applyLocalFallback(spec, statusEl)) {
+      setStatus(statusEl, friendlyError(err), false, true);
+    }
   } finally {
     state.loading = false;
     setBusy(false);
@@ -669,12 +959,21 @@ function cardElement(anime) {
   card.setAttribute("aria-label", titleOf(anime));
 
   const poster = el("div", "card-poster");
-  const img = document.createElement("img");
   const src = posterOf(anime);
-  if (src) { img.src = src; }
-  img.alt = titleOf(anime) + " poster";
-  img.loading = "lazy";
-  poster.appendChild(img);
+  if (src) {
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = titleOf(anime) + " poster";
+    img.loading = "lazy";
+    poster.appendChild(img);
+  } else {
+    // No poster available (built-in catalogue): a CSS-gradient
+    // poster with the title's initial — no external image needed.
+    poster.classList.add("card-poster-fallback");
+    poster.style.background = fallbackGradient(anime);
+    poster.appendChild(el("span", "poster-initial",
+      (titleOf(anime).trim()[0] || "A").toUpperCase()));
+  }
 
   if (typeof anime.score === "number") {
     poster.appendChild(el("span", "card-score", `★ ${anime.score.toFixed(2)}`));
@@ -711,7 +1010,17 @@ function openModal(anime) {
   document.getElementById("modal-title-jp").textContent = anime.title_japanese || "";
   const img = document.getElementById("modal-img");
   const src = posterOf(anime);
-  if (src) img.src = src; else img.removeAttribute("src");
+  const media = document.querySelector(".modal-media");
+  if (src) {
+    img.src = src;
+    img.style.display = "";
+    if (media) media.style.background = "";
+  } else {
+    // Built-in entry: no artwork — gradient header instead.
+    img.removeAttribute("src");
+    img.style.display = "none";
+    if (media) media.style.background = fallbackGradient(anime);
+  }
   img.alt = titleOf(anime) + " artwork";
 
   const stats = document.getElementById("modal-stats");
@@ -757,6 +1066,9 @@ function openModal(anime) {
   } else {
     link.hidden = true;
   }
+  // The note under the button only makes sense when the button shows.
+  const note = document.querySelector(".modal-note");
+  if (note) note.hidden = link.hidden;
 
   modalBackdrop.hidden = false;
   document.body.style.overflow = "hidden";
