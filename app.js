@@ -820,7 +820,7 @@ function ensureBulkCatalogue() {
         resolve(mergeBulkCatalogue());
       };
       const s = document.createElement("script");
-      s.src = "catalogue.js?v=2"; // versioned: phones must not reuse a stale cached build
+      s.src = "catalogue.js?v=3"; // versioned: phones must not reuse a stale cached build
       s.async = true;
       s.onload = finish;
       s.onerror = finish; // missing file → empty bulk pool, app unchanged
@@ -1447,12 +1447,25 @@ function paintGradientPoster(poster, anime) {
 function normalizeTitleText(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
+/* Every name an entry answers to: its display title plus any
+   alternate titles (bulk entries whose display title was changed
+   to the English title keep their original main title in
+   alt_titles, so searching by the romaji name keeps working). */
+function allTitlesOf(a) {
+  const out = [titleOf(a)];
+  if (a && Array.isArray(a.alt_titles)) {
+    for (const t of a.alt_titles) if (t) out.push(t);
+  }
+  return out;
+}
 function findFallbackByTitle(rawTitle) {
   const q = normalizeTitleText(rawTitle);
   if (q.length < 2) return null;
   for (const a of fallbackPool()) {
-    const t = normalizeTitleText(titleOf(a));
-    if (t === q || (q.length >= 3 && (t.startsWith(q) || q.startsWith(t)))) return a;
+    for (const t of allTitlesOf(a)) {
+      const nt = normalizeTitleText(t);
+      if (nt === q || (q.length >= 3 && (nt.startsWith(q) || q.startsWith(nt)))) return a;
+    }
   }
   return null;
 }
@@ -1477,7 +1490,7 @@ function searchFallbackCatalogue(spec) {
   pool = pool.filter(a => !a.genres.some(g => exclude.has(g.name.toLowerCase())));
   if (spec.similarName) {
     const sim = normalizeTitleText(spec.similarName);
-    pool = pool.filter(a => normalizeTitleText(titleOf(a)) !== sim);
+    pool = pool.filter(a => !allTitlesOf(a).some(t => normalizeTitleText(t) === sim));
   }
   if (spec.type) pool = pool.filter(a => a.type === spec.type);
   if (spec.startDate) {
@@ -1788,9 +1801,11 @@ function cardElement(anime) {
 
 /* ---------- Detail modal ---------- */
 const modalBackdrop = document.getElementById("modal-backdrop");
+let modalTitleText = ""; // display title of the entry currently open in the modal (for the copy button)
 function openModal(anime) {
   searchSeq++; // opening a card cancels any pending live swap
-  document.getElementById("modal-title").textContent = titleOf(anime);
+  modalTitleText = titleOf(anime);
+  document.getElementById("modal-title").textContent = modalTitleText;
   document.getElementById("modal-title-jp").textContent = anime.title_japanese || "";
   const img = document.getElementById("modal-img");
   const src = posterOf(anime);
@@ -1872,6 +1887,34 @@ function closeModal() {
   modalBackdrop.hidden = true;
   document.getElementById("modal-iframe").removeAttribute("src"); // stop playback
   document.body.style.overflow = "";
+}
+
+/* ---------- Copy-name button (detail modal) ----------
+   One tap copies the open entry's display (English) title so the
+   visitor can paste it into any anime site's search. Feedback is
+   a transient check-mark state on the button itself (~1.5 s) —
+   no permanent text is added to the page. */
+const COPY_CHECK_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch (e) { /* fall through to the legacy path */ }
+  }
+  // Fallback for older Android WebViews without the async clipboard API.
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return !!ok;
+  } catch (e) {
+    return false;
+  }
 }
 
 /* ---------- Status / busy helpers ---------- */
@@ -2030,6 +2073,24 @@ function initControls() {
   });
 
   document.getElementById("modal-close").addEventListener("click", closeModal);
+  const copyBtn = document.getElementById("modal-copy-btn");
+  if (copyBtn) {
+    const copyIcon = copyBtn.innerHTML;
+    let copyTimer = null;
+    copyBtn.addEventListener("click", async (e) => {
+      e.stopPropagation(); // a copy tap must never reach modal/card handlers
+      if (!modalTitleText) return;
+      const ok = await copyTextToClipboard(modalTitleText);
+      if (!ok) return;
+      copyBtn.classList.add("copied");
+      copyBtn.innerHTML = COPY_CHECK_SVG;
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyBtn.classList.remove("copied");
+        copyBtn.innerHTML = copyIcon;
+      }, 1500);
+    });
+  }
   modalBackdrop.addEventListener("click", e => {
     if (e.target === modalBackdrop) closeModal();
   });
