@@ -21,6 +21,7 @@ const API_BASE = "https://api.jikan.moe/v4";
 const PAGE_SIZE = 25;            // Jikan max per page
 const MAX_PAGES_PER_RUN = 3;     // pages fetched per search run (rate-limit friendly)
 const MIN_REQUEST_GAP = 400;     // ms between API calls (Jikan: ~3 req/sec, 60/min)
+const LIVE_TIMEOUT_MS = 4000;    // hard cap per request in the local-first live path
 const EXPLICIT_GENRE_IDS = [49, 50]; // 49 = Erotica, 50 = Hentai — hard-blocked
 const MAX_TEXT_LEN = 500;
 
@@ -819,7 +820,7 @@ function ensureBulkCatalogue() {
         resolve(mergeBulkCatalogue());
       };
       const s = document.createElement("script");
-      s.src = "catalogue.js";
+      s.src = "catalogue.js?v=2"; // versioned: phones must not reuse a stale cached build
       s.async = true;
       s.onload = finish;
       s.onerror = finish; // missing file → empty bulk pool, app unchanged
@@ -888,20 +889,28 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 /* ---------- Genre ID resolution ---------- */
 let genreIdByName = null; // Map<lowercase name, id>
+let genreRefreshStarted = false;
+/* The fallback map is built synchronously, so callers can await
+   this without ever blocking on the network. The live genre list
+   only refreshes the map in the background, through the bounded
+   fast getter — a hung API can no longer stall a search here. */
 async function loadGenreMap() {
-  if (genreIdByName) return genreIdByName;
-  genreIdByName = new Map();
-  for (const [name, id] of Object.entries(FALLBACK_GENRE_IDS)) {
-    genreIdByName.set(name.toLowerCase(), id);
-  }
-  try {
-    const json = await apiGet("/genres/anime");
-    for (const g of json.data || []) {
-      if (g && g.name && typeof g.mal_id === "number") {
-        genreIdByName.set(String(g.name).toLowerCase(), g.mal_id);
-      }
+  if (!genreIdByName) {
+    genreIdByName = new Map();
+    for (const [name, id] of Object.entries(FALLBACK_GENRE_IDS)) {
+      genreIdByName.set(name.toLowerCase(), id);
     }
-  } catch (e) { /* fallbacks above still cover the core genres */ }
+  }
+  if (!genreRefreshStarted) {
+    genreRefreshStarted = true;
+    apiGetFast("/genres/anime", LIVE_TIMEOUT_MS).then(json => {
+      for (const g of json.data || []) {
+        if (g && g.name && typeof g.mal_id === "number") {
+          genreIdByName.set(String(g.name).toLowerCase(), g.mal_id);
+        }
+      }
+    }).catch(() => { /* fallback map above already covers the core genres */ });
+  }
   return genreIdByName;
 }
 function genreId(name) {
@@ -952,6 +961,44 @@ function apiGet(path) {
   const p = queueTail.then(run, run);
   queueTail = p.catch(() => {});
   return p;
+}
+
+/* Fast one-shot API getter for anything that must never block
+   the UI: it bypasses the serialised queue entirely, makes a
+   single attempt (no retries), and is hard-capped by an
+   AbortController timeout — a hung network fails within
+   timeoutMs instead of stalling the app behind a spinner.
+   Shares the response cache with apiGet. */
+function apiGetFast(path, timeoutMs = LIVE_TIMEOUT_MS) {
+  const url = API_BASE + path;
+  if (cache.has(url)) return Promise.resolve(cache.get(url));
+  return (async () => {
+    let ctrl = null;
+    let timer = null;
+    try {
+      const init = { headers: { "Accept": "application/json" } };
+      if (typeof AbortController === "function") {
+        ctrl = new AbortController();
+        init.signal = ctrl.signal;
+      }
+      const res = await Promise.race([
+        fetch(url, init),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            if (ctrl) ctrl.abort();
+            reject(new Error("TIMEOUT"));
+          }, timeoutMs);
+        }),
+      ]);
+      if (res.status === 429) throw new Error("RATE_LIMIT");
+      if (!res.ok) throw new Error("HTTP_" + res.status);
+      const json = await res.json();
+      cache.set(url, json);
+      return json;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
 }
 
 /* ---------- Safety, length & age helpers ---------- */
@@ -1130,10 +1177,12 @@ function extractSimilarTitle(text) {
   return null;
 }
 
-/* Look a title up on Jikan and borrow its genres for "similar" picks. */
+/* Look a title up on Jikan and borrow its genres for "similar" picks.
+   Uses the bounded fast getter: a hung API fails within ~3s and the
+   caller falls back to the built-in catalogue instead of stalling. */
 async function similarToSpec(title) {
   const q = encodeURIComponent(title);
-  const json = await apiGet(`/anime?q=${q}&limit=5&sfw=true&order_by=members&sort=desc`);
+  const json = await apiGetFast(`/anime?q=${q}&limit=5&sfw=true&order_by=members&sort=desc`, 3000);
   const candidates = (json.data || []).filter(isSafe);
   if (!candidates.length) return null;
   const base = candidates[0];
@@ -1160,33 +1209,40 @@ async function understandParagraph(rawText) {
   /* --- "like X" / "X jesa" --- */
   const similarTitle = extractSimilarTitle(clean.toLowerCase());
   if (similarTitle) {
-    /* If the live lookup is unavailable, borrow the genres from the
-       built-in catalogue instead, so "like X" still works offline. */
+    /* Local first: if the title is in the built-in catalogue,
+       borrow its genres instantly — no network wait at all. Only
+       titles the catalogue doesn't know go to the (bounded) live
+       lookup, so a hung API can never stall the paragraph here. */
     const borrowLocal = () => {
       const local = findFallbackByTitle(similarTitle);
       if (!local) return false;
       for (const g of local.genres) {
         if (!spec.genreNames.includes(g.name)) spec.genreNames.push(g.name);
       }
+      // Mirror the live path: resolve up to 2 genre IDs from the
+      // borrowed names so the live enhancement query stays on-topic.
+      for (const id of resolveGenreIds(spec.genreNames, 2)) {
+        if (!spec.genreIds.includes(id)) spec.genreIds.push(id);
+      }
       spec.similarName = titleOf(local);
       understood.push({ text: `Similar to “${titleOf(local)}”` });
       return true;
     };
-    try {
-      const sim = await similarToSpec(similarTitle);
-      if (sim) {
-        spec.genreIds.push(...sim.genreIds);
-        spec.excludeMalIds.push(sim.malId);
-        spec.similarName = sim.title;
-        for (const n of sim.names) {
-          if (!spec.genreNames.includes(n)) spec.genreNames.push(n);
+    if (!borrowLocal()) {
+      try {
+        const sim = await similarToSpec(similarTitle);
+        if (sim) {
+          spec.genreIds.push(...sim.genreIds);
+          spec.excludeMalIds.push(sim.malId);
+          spec.similarName = sim.title;
+          for (const n of sim.names) {
+            if (!spec.genreNames.includes(n)) spec.genreNames.push(n);
+          }
+          understood.push({ text: `Similar to “${sim.title}”` });
+        } else {
+          understood.push({ text: `Couldn't find “${similarTitle}” — used your other words` });
         }
-        understood.push({ text: `Similar to “${sim.title}”` });
-      } else if (!borrowLocal()) {
-        understood.push({ text: `Couldn't find “${similarTitle}” — used your other words` });
-      }
-    } catch (e) {
-      if (!borrowLocal()) {
+      } catch (e) {
         understood.push({ text: `Couldn't look up “${similarTitle}” just now` });
       }
     }
@@ -1467,74 +1523,162 @@ async function applyLocalFallback(spec, statusEl) {
   return true;
 }
 
+/* ================================================================
+   LOCAL-FIRST SEARCH
+   The built-in catalogue answers every search immediately —
+   results are painted from data already on the device before
+   any network request can possibly return. The live API is
+   only a background enhancement: it runs in parallel under a
+   hard timeout, and may swap the results in ONLY if it answers
+   quickly and the user hasn't interacted since. A hung API
+   therefore still shows results in well under a second.
+   ================================================================ */
+/* Identifies the current search interaction. Every action that
+   changes what's on screen (new search, Load More, opening a
+   card, reshuffle, back to the picker) bumps it; background
+   work holding an older token must discard its results. */
+let searchSeq = 0;
+/* The token whose local results were already replaced by live
+   ones — a late bulk-catalogue upgrade must not undo the swap. */
+let liveSwapToken = 0;
+
+/* Paint the built-in catalogue's answer to `spec` right now.
+   Fully synchronous: uses whatever pool is available (the
+   hand-written picks always; the bulk pool once catalogue.js
+   has landed). Returns the number of results found. */
+function renderLocalResults(spec, statusEl) {
+  let found = searchFallbackCatalogue(spec);
+  let relaxed = false;
+  if (!found.length) {
+    // Relax like the live fallback does: drop the genre/type/era
+    // targeting, keep safety, exclusions, length and score.
+    found = searchFallbackCatalogue({ ...spec, genreNames: [], type: null, startDate: null, endDate: null });
+    relaxed = found.length > 0;
+  }
+  state.results = found.slice();
+  state.seenIds = new Set(found.map(a => a.mal_id));
+  state.hasNextPage = false; // the local catalogue has no next page
+  state.renderLimit = PAGE_SIZE;
+  if (spec.shuffle) shuffleInPlace(state.results);
+  renderCards();
+  if (found.length) {
+    setStatus(statusEl, relaxed
+      ? "AniMood's own top picks for you ⭐"
+      : "AniMood's own picks for you ⭐", false);
+  } else {
+    setStatus(statusEl, "No anime matched that — try fewer filters or a different mood.", false, true);
+  }
+  return found.length;
+}
+
+/* One bounded live attempt for a fresh search: up to
+   MAX_PAGES_PER_RUN pages through the fast getter (≤4s each,
+   no queue, no retries). Resolves to null when the API yields
+   nothing usable — hang, error and empty all land there. */
+async function fetchLiveResults(spec) {
+  const results = [];
+  const seenIds = new Set();
+  let page = 1;
+  let hasNextPage = false;
+  for (let fetched = 0; fetched < MAX_PAGES_PER_RUN; fetched++) {
+    const json = await apiGetFast(buildQuery(spec, page), LIVE_TIMEOUT_MS);
+    const pageData = (json.data || []).filter(a =>
+      isSafe(a) && lengthMatches(a, spec) && !spec.excludeMalIds.includes(a.mal_id) &&
+      !(spec.similarName && normalizeTitleText(titleOf(a)) === normalizeTitleText(spec.similarName)));
+    const fresh = pageData.filter(a => !seenIds.has(a.mal_id));
+    fresh.forEach(a => seenIds.add(a.mal_id));
+    results.push(...fresh);
+    hasNextPage = Boolean(json.pagination && json.pagination.has_next_page);
+    page += 1;
+    if (results.length >= 10 || !hasNextPage) break;
+  }
+  if (!results.length) return null;
+  return { results, seenIds, nextPage: page, hasNextPage };
+}
+
+/* Background enhancement for a fresh search — fire and forget.
+   (a) If the bulk catalogue hadn't landed when the local results
+       were painted, repaint with the full pool when it arrives.
+   (b) Try the live API in parallel; swap its results in only if
+       they arrive fast and this search is still the current one.
+   Neither path ever clears what's on screen or shows a spinner,
+   and the local results are never replaced by a loading state. */
+function enhanceSearchInBackground(spec, token, statusEl) {
+  if (!bulkEntries) {
+    ensureBulkCatalogue().then(() => {
+      if (token !== searchSeq || liveSwapToken === token || !bulkEntries) return;
+      renderLocalResults(spec, statusEl);
+      updateLoadMore();
+    }).catch(() => {});
+  }
+  fetchLiveResults(spec).then(live => {
+    if (!live || token !== searchSeq) return;
+    liveSwapToken = token;
+    state.results = live.results;
+    state.seenIds = live.seenIds;
+    state.nextPage = live.nextPage;
+    state.hasNextPage = live.hasNextPage;
+    state.renderLimit = PAGE_SIZE;
+    if (spec.shuffle) shuffleInPlace(state.results);
+    renderCards();
+    setStatus(statusEl, "", false);
+    updateLoadMore();
+  }).catch(() => { /* local results stay — a failed live attempt is silent */ });
+}
+
 async function runSearch(spec, { append = false } = {}) {
+  if (append) return runAppendLive(spec);
   if (state.loading) return;
+  const token = ++searchSeq;
+
+  state.spec = spec;
+  state.results = [];
+  state.renderLimit = PAGE_SIZE;
+  state.seenIds = new Set();
+  state.nextPage = 1;
+  state.hasNextPage = false;
+  showResultsView(spec);
+  const statusEl = document.getElementById("results-status");
+
+  /* Local first: paint the built-in catalogue's answer now —
+     fully synchronous, so no spinner ever gets to show. */
+  renderLocalResults(spec, statusEl);
+  updateLoadMore();
+
+  /* Then enhance in the background (bulk pool + live API). */
+  enhanceSearchInBackground(spec, token, statusEl);
+}
+
+/* Load More for live results: fetch the next page(s) through
+   the same bounded getter. A hang or failure simply keeps
+   what's already on screen. */
+async function runAppendLive(spec) {
+  if (state.loading) return;
+  const token = ++searchSeq; // supersedes any pending live swap
   state.loading = true;
   setBusy(true);
-
-  if (!append) {
-    state.spec = spec;
-    state.results = [];
-    state.renderLimit = PAGE_SIZE;
-    state.seenIds = new Set();
-    state.nextPage = 1;
-    state.hasNextPage = false;
-    showResultsView(spec);
-  }
   const statusEl = document.getElementById("results-status");
-  setStatus(statusEl, "Searching thousands of anime for you…", true);
-
   try {
     const before = state.results.length;
     let pagesThisRun = 0;
     while (pagesThisRun < MAX_PAGES_PER_RUN) {
-      const json = await apiGet(buildQuery(spec, state.nextPage));
+      const json = await apiGetFast(buildQuery(spec, state.nextPage), LIVE_TIMEOUT_MS);
+      if (token !== searchSeq) return; // a newer interaction took over
       const pageData = (json.data || []).filter(a =>
         isSafe(a) && lengthMatches(a, spec) && !spec.excludeMalIds.includes(a.mal_id));
       const fresh = pageData.filter(a => !state.seenIds.has(a.mal_id));
       fresh.forEach(a => state.seenIds.add(a.mal_id));
       state.results.push(...fresh);
-      // An explicit Load More run paints everything it fetched;
-      // a fresh run paints only the first page (see renderCards).
-      if (append) state.renderLimit = state.results.length;
+      // An explicit Load More run paints everything it fetched.
+      state.renderLimit = state.results.length;
       state.hasNextPage = Boolean(json.pagination && json.pagination.has_next_page);
       state.nextPage += 1;
       pagesThisRun += 1;
       renderCards();
       if (state.results.length - before >= 10 || !state.hasNextPage) break;
     }
-
-    if (state.results.length === 0) {
-      // Graceful fallback: relax to top-rated SFW picks, keep exclusions.
-      if (!spec.fallback) {
-        const fb = emptySpec();
-        fb.fallback = true;
-        fb.source = spec.source;
-        fb.label = "Top-rated picks for you";
-        fb.sub = "I couldn't find an exact match for that — so here are the highest-rated, family-friendly anime of all time instead.";
-        fb.excludeGenreIds = spec.excludeGenreIds;
-        fb.excludeMalIds = spec.excludeMalIds;
-        fb.genreNames = spec.genreNames;
-        fb.excludeGenreNames = spec.excludeGenreNames;
-        fb.similarName = spec.similarName;
-        fb.minScore = Math.max(state.minScore, 7);
-        fb.understood = [...spec.understood, { text: "Fallback: all-time top rated" }];
-        state.loading = false;
-        setBusy(false);
-        return runSearch(fb);
-      }
-      setStatus(statusEl, "No anime matched that — try fewer filters or a different mood.", false, true);
-    } else {
-      if (spec.shuffle) { shuffleInPlace(state.results); renderCards(); }
-      setStatus(statusEl, "", false);
-    }
   } catch (err) {
-    // Jikan unreachable (down / timeout / rate limit / 5xx): fall
-    // back to the built-in catalogue with the same spec before
-    // giving up and showing an error.
-    if (!(await applyLocalFallback(spec, statusEl))) {
-      setStatus(statusEl, friendlyError(err), false, true);
-    }
+    /* keep what's on screen — the button stays for another try */
   } finally {
     state.loading = false;
     setBusy(false);
@@ -1645,6 +1789,7 @@ function cardElement(anime) {
 /* ---------- Detail modal ---------- */
 const modalBackdrop = document.getElementById("modal-backdrop");
 function openModal(anime) {
+  searchSeq++; // opening a card cancels any pending live swap
   document.getElementById("modal-title").textContent = titleOf(anime);
   document.getElementById("modal-title-jp").textContent = anime.title_japanese || "";
   const img = document.getElementById("modal-img");
@@ -1795,6 +1940,7 @@ function selectMood(key) {
 }
 
 function showPicker() {
+  searchSeq++; // leaving the results cancels any pending live swap
   document.getElementById("results").classList.remove("active");
   document.getElementById("picker").classList.add("active");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1863,6 +2009,7 @@ function initControls() {
   });
   document.getElementById("reshuffle-btn").addEventListener("click", () => {
     if (state.results.length > 1) {
+      searchSeq++; // reshuffling cancels any pending live swap
       shuffleInPlace(state.results);
       renderCards();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1873,6 +2020,7 @@ function initControls() {
     if (state.renderLimit < state.results.length) {
       // More results are already in memory (chunked rendering) —
       // reveal the next page of cards instantly, no network needed.
+      searchSeq++; // browsing local results cancels any pending live swap
       state.renderLimit = Math.min(state.results.length, state.renderLimit + PAGE_SIZE);
       renderCards();
       updateLoadMore();
