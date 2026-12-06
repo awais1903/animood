@@ -733,6 +733,64 @@ const FALLBACK_ANIME = [
 ];
 FALLBACK_ANIME.forEach((a, i) => { a.mal_id = -(i + 1); });
 
+/* ================================================================
+   BULK BUILT-IN CATALOGUE (catalogue.js)
+   A much larger offline dataset (thousands of titles, generated
+   from the open manami-project anime-offline-database) that
+   catalogue.js exposes as window.ANIMOOD_CATALOGUE. It is loaded
+   LAZILY — after the page goes idle, or on demand when a live
+   search has failed and the fallback is about to run — and merged
+   into the fallback pool. The hand-written FALLBACK_ANIME above
+   always wins on duplicate titles. If catalogue.js is missing or
+   fails to load, the app behaves exactly as before.
+   ================================================================ */
+let bulkEntries = null;   // null = not loaded yet; [] = loaded, none usable
+let bulkPromise = null;
+function mergeBulkCatalogue() {
+  const raw = window.ANIMOOD_CATALOGUE;
+  if (!Array.isArray(raw)) { bulkEntries = []; return bulkEntries; }
+  const seen = new Set(FALLBACK_ANIME.map(a => normalizeTitleText(titleOf(a))));
+  const out = [];
+  for (const a of raw) {
+    if (!a || !a.title || !Array.isArray(a.genres)) continue;
+    const key = normalizeTitleText(a.title);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    a.mal_id = -(FALLBACK_ANIME.length + out.length + 1);
+    out.push(a);
+  }
+  bulkEntries = out;
+  return bulkEntries;
+}
+function ensureBulkCatalogue() {
+  if (bulkEntries) return Promise.resolve(bulkEntries);
+  if (window.ANIMOOD_CATALOGUE) return Promise.resolve(mergeBulkCatalogue());
+  if (!bulkPromise) {
+    bulkPromise = new Promise(resolve => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve(mergeBulkCatalogue());
+      };
+      const s = document.createElement("script");
+      s.src = "catalogue.js";
+      s.async = true;
+      s.onload = finish;
+      s.onerror = finish; // missing file → empty bulk pool, app unchanged
+      document.head.appendChild(s);
+      setTimeout(finish, 5000); // never block a search on a hung load
+    });
+  }
+  return bulkPromise;
+}
+/* The full offline pool: hand-written picks first, bulk after. */
+function fallbackPool() {
+  return bulkEntries && bulkEntries.length
+    ? FALLBACK_ANIME.concat(bulkEntries)
+    : FALLBACK_ANIME;
+}
+
 /* ---------- State ---------- */
 const state = {
   mood: null,            // selected MOODS entry (chip path)
@@ -1236,7 +1294,7 @@ function normalizeTitleText(s) {
 function findFallbackByTitle(rawTitle) {
   const q = normalizeTitleText(rawTitle);
   if (q.length < 2) return null;
-  for (const a of FALLBACK_ANIME) {
+  for (const a of fallbackPool()) {
     const t = normalizeTitleText(titleOf(a));
     if (t === q || (q.length >= 3 && (t.startsWith(q) || q.startsWith(t)))) return a;
   }
@@ -1245,7 +1303,7 @@ function findFallbackByTitle(rawTitle) {
 function searchFallbackCatalogue(spec) {
   const include = (spec.genreNames || []).map(s => s.toLowerCase());
   const exclude = new Set((spec.excludeGenreNames || []).map(s => s.toLowerCase()));
-  let pool = FALLBACK_ANIME.filter(a => isSafe(a));
+  let pool = fallbackPool().filter(a => isSafe(a));
   pool = pool.filter(a => !a.genres.some(g => exclude.has(g.name.toLowerCase())));
   if (spec.similarName) {
     const sim = normalizeTitleText(spec.similarName);
@@ -1274,7 +1332,8 @@ function searchFallbackCatalogue(spec) {
 }
 /* Try the built-in catalogue for a failed live search. Returns
    true when results were rendered (with an honest note). */
-function applyLocalFallback(spec, statusEl) {
+async function applyLocalFallback(spec, statusEl) {
+  await ensureBulkCatalogue(); // pull in catalogue.js if not loaded yet
   let found = searchFallbackCatalogue(spec);
   let relaxed = false;
   if (!found.length) {
@@ -1358,7 +1417,7 @@ async function runSearch(spec, { append = false } = {}) {
     // Jikan unreachable (down / timeout / rate limit / 5xx): fall
     // back to the built-in catalogue with the same spec before
     // giving up and showing an error.
-    if (!applyLocalFallback(spec, statusEl)) {
+    if (!(await applyLocalFallback(spec, statusEl))) {
       setStatus(statusEl, friendlyError(err), false, true);
     }
   } finally {
@@ -1745,3 +1804,11 @@ initControls();
 initParticles();
 initCursorGlow();
 loadGenreMap(); // warm up the genre list in the background (queued + cached)
+// Warm up the bulk offline catalogue once the page is idle, so a
+// fallback search never has to wait for it. Purely opportunistic:
+// if it fails, on-demand loading in applyLocalFallback retries.
+if (typeof window.requestIdleCallback === "function") {
+  window.requestIdleCallback(() => { ensureBulkCatalogue(); }, { timeout: 5000 });
+} else {
+  setTimeout(() => { ensureBulkCatalogue(); }, 3000);
+}
