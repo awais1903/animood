@@ -15,6 +15,10 @@
      • Must map to at least one AniMood genre
      • Hand-written titles in app.js always win (deduped out)
      • Self-dedupe on normalised title + year
+     • Poster thumbnails kept per entry (thumbnail, else picture)
+       when the URL sits on a known source CDN; a title→poster
+       map for the hand-written titles is emitted alongside so
+       they get posters too (window.ANIMOOD_POSTERS)
 
    Safety: the new catalogue replaces the old one ONLY if it has
    at least as many titles; otherwise the script refuses and
@@ -74,6 +78,30 @@ function isAdultTag(t) {
 }
 const TYPEMAP = { TV: "TV", MOVIE: "Movie", OVA: "OVA", ONA: "ONA" }; // SPECIAL dropped (extras/clips)
 
+/* Poster images: keep an entry's thumbnail (else its picture)
+   only when the URL is http(s) on a known image CDN of one of
+   the database's own sources (MyAnimeList, AniList, AniDB,
+   Kitsu, Anime-Planet, AniSearch, Anime News Network). Anything
+   else (aggregators, file hosts, odd mirrors) is dropped — the
+   app falls back to its gradient poster for those entries. */
+const IMG_HOSTS = new Set([
+  "cdn.myanimelist.net", "s4.anilist.co", "cdn.anidb.net", "media.kitsu.app",
+  "cdn.anime-planet.com", "cdn.anisearch.com", "cdn.animenewsnetwork.com",
+]);
+function imgHostOk(host) {
+  return IMG_HOSTS.has(host) || /^img\d*\.anilist\.co$/.test(host);
+}
+function pickImage(e) {
+  for (const u of [e.thumbnail, e.picture]) {
+    if (!u || typeof u !== "string") continue;
+    try {
+      const url = new URL(u);
+      if ((url.protocol === "https:" || url.protocol === "http:") && imgHostOk(url.host)) return u;
+    } catch { /* unparseable URL — try the next field */ }
+  }
+  return "";
+}
+
 const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 
 /* ---------- helpers ---------- */
@@ -121,7 +149,7 @@ console.log(`Source database: ${d.data.length} entries, lastUpdate ${d.lastUpdat
 const fbTitles = handWrittenTitles();
 console.log(`Hand-written titles in app.js (always win): ${fbTitles.size}`);
 
-const stats = { total: d.data.length, adult: 0, type: 0, source: 0, score: 0, genre: 0, dupHw: 0, dupSelf: 0, kept: 0 };
+const stats = { total: d.data.length, adult: 0, type: 0, source: 0, score: 0, genre: 0, dupHw: 0, dupSelf: 0, kept: 0, withImg: 0 };
 const rows = [];
 const seenKey = new Set();
 for (const e of d.data) {
@@ -145,11 +173,31 @@ for (const e of d.data) {
   if (seenKey.has(key)) { stats.dupSelf++; continue; }
   seenKey.add(key);
   const eps = typeof e.episodes === "number" && e.episodes > 0 ? e.episodes : null;
-  rows.push([title, score, eps, year, type, [...gset].sort((a, b) => a - b)]);
+  const img = pickImage(e);
+  if (img) stats.withImg++;
+  rows.push([title, score, eps, year, type, [...gset].sort((a, b) => a - b), img]);
   stats.kept++;
 }
 rows.sort((a, b) => b[1] - a[1]);
 console.log("Curation:", JSON.stringify(stats));
+
+/* Poster map for the hand-written titles: dataset entries that
+   match a hand-written title (by main title, or failing that by
+   any synonym) lend it their poster URL. Adult-tagged entries
+   never lend posters. First good URL wins per title. */
+const posters = {};
+function lendPoster(e, keys) {
+  const tags = (e.tags || []).map((t) => String(t).toLowerCase());
+  if (tags.some(isAdultTag)) return;
+  const img = pickImage(e);
+  if (!img) return;
+  for (const k of keys) {
+    if (k && fbTitles.has(k) && !(k in posters)) posters[k] = img;
+  }
+}
+for (const e of d.data) lendPoster(e, [norm(e.title)]);
+for (const e of d.data) lendPoster(e, (e.synonyms || []).map((s) => norm(s)));
+console.log(`Poster map for hand-written titles: ${Object.keys(posters).length} of ${fbTitles.size} covered`);
 
 const newCount = rows.length;
 console.log(`Titles: old ${oldCount} → new ${newCount}`);
@@ -172,7 +220,11 @@ const header = `/* =============================================================
    synopsis and no age rating, so synopsis is empty (the UI shows
    "No synopsis available yet.") and rating is a blanket "PG-13"
    for every entry — adult/hentai entries were excluded entirely
-   during conversion. No poster/image URLs are included.
+   during conversion. Poster thumbnails ARE included (row field
+   7): official CDN URLs from the dataset (thumbnail, else
+   picture), kept only for known source CDNs. ANIMOOD_POSTERS
+   below maps hand-written AniMood titles to poster URLs lent by
+   their dataset twins, so those entries get posters too.
    Loaded lazily by app.js only; the app works without this file.
    Regenerate with: node scripts/rebuild-catalogue.mjs
    ================================================================ */
@@ -181,11 +233,14 @@ const body = "window.ANIMOOD_CATALOGUE = (function () {\n" +
   "  var GENRES = " + JSON.stringify(GENRES) + ";\n" +
   "  var ROWS = " + JSON.stringify(rows) + ";\n" +
   "  return ROWS.map(function (r) {\n" +
-  "    return { _fb: true, title: r[0], title_english: r[0], score: r[1],\n" +
+  "    var o = { _fb: true, title: r[0], title_english: r[0], score: r[1],\n" +
   "      episodes: r[2], year: r[3], rating: \"PG-13\", type: r[4], synopsis: \"\",\n" +
   "      genres: r[5].map(function (i) { return { name: GENRES[i] }; }) };\n" +
+  "    if (r[6]) o.images = { jpg: { image_url: r[6] } };\n" +
+  "    return o;\n" +
   "  });\n" +
-  "})();\n";
+  "})();\n" +
+  "window.ANIMOOD_POSTERS = " + JSON.stringify(posters) + ";\n";
 const out = header + body;
 
 const tmp = CATALOGUE_JS + ".tmp";

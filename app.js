@@ -148,10 +148,14 @@ const FALLBACK_GENRE_IDS = {
    A hand-picked local dataset used ONLY when the Jikan API
    cannot be reached (down, timeout, rate-limited). Entries are
    shaped like Jikan objects so the normal rendering, length,
-   score and safety logic works unchanged. There are deliberately
-   NO poster/image URLs here (nothing fabricated): cards render a
-   CSS-gradient poster with the title initial instead, and the
-   detail modal simply omits trailer / studio / MAL-link fields.
+   score and safety logic works unchanged. Entries carry no
+   image URLs of their own (nothing fabricated): when the bulk
+   catalogue (catalogue.js) is loaded, its ANIMOOD_POSTERS map
+   attaches a real CDN poster URL to every hand-written title
+   that has a twin in the dataset. Titles without a poster — and
+   posters that fail to load — render a CSS-gradient poster with
+   the title initial instead, and the detail modal simply omits
+   trailer / studio / MAL-link fields.
    mal_id values are synthetic negatives so they can never clash
    with real MyAnimeList IDs. All titles are SFW — Safe Mode rules
    apply to this list exactly as to live data.
@@ -771,8 +775,12 @@ FALLBACK_ANIME.forEach((a, i) => { a.mal_id = -(i + 1); });
    ================================================================ */
 let bulkEntries = null;   // null = not loaded yet; [] = loaded, none usable
 let bulkPromise = null;
+let cachedPool = null;    // merged offline pool (hand-written + bulk), cached
+let genreIndex = null;    // Map<lowercase genre name, entry[]> over the pool
 function mergeBulkCatalogue() {
   const raw = window.ANIMOOD_CATALOGUE;
+  cachedPool = null;
+  genreIndex = null;
   if (!Array.isArray(raw)) { bulkEntries = []; return bulkEntries; }
   const seen = new Set(FALLBACK_ANIME.map(a => normalizeTitleText(titleOf(a))));
   const out = [];
@@ -785,6 +793,18 @@ function mergeBulkCatalogue() {
     out.push(a);
   }
   bulkEntries = out;
+  // Posters for the hand-written picks: catalogue.js also carries
+  // ANIMOOD_POSTERS (normalised title → CDN poster URL), recovered
+  // from the dataset twins of these titles. Attach a poster to
+  // every hand-written entry that doesn't already have artwork.
+  const posters = window.ANIMOOD_POSTERS;
+  if (posters && typeof posters === "object") {
+    for (const a of FALLBACK_ANIME) {
+      if (posterOf(a)) continue;
+      const u = posters[normalizeTitleText(titleOf(a))];
+      if (u) a.images = { jpg: { image_url: u } };
+    }
+  }
   return bulkEntries;
 }
 function ensureBulkCatalogue() {
@@ -809,11 +829,32 @@ function ensureBulkCatalogue() {
   }
   return bulkPromise;
 }
-/* The full offline pool: hand-written picks first, bulk after. */
+/* The full offline pool: hand-written picks first, bulk after.
+   The merged array is built once and cached — searches reuse it
+   instead of re-concatenating thousands of entries every time. */
 function fallbackPool() {
-  return bulkEntries && bulkEntries.length
-    ? FALLBACK_ANIME.concat(bulkEntries)
-    : FALLBACK_ANIME;
+  if (!cachedPool) {
+    cachedPool = bulkEntries && bulkEntries.length
+      ? FALLBACK_ANIME.concat(bulkEntries)
+      : FALLBACK_ANIME;
+  }
+  return cachedPool;
+}
+/* Genre → entries index over the merged pool, built once when
+   the bulk catalogue lands and reused by every fallback search,
+   so a search only ever walks the entries that can match. */
+function buildGenreIndex() {
+  const idx = new Map();
+  for (const a of fallbackPool()) {
+    for (const g of a.genres || []) {
+      const k = String(g.name || "").toLowerCase();
+      if (!k) continue;
+      let arr = idx.get(k);
+      if (!arr) { arr = []; idx.set(k, arr); }
+      arr.push(a);
+    }
+  }
+  return idx;
 }
 
 /* ---------- State ---------- */
@@ -823,6 +864,7 @@ const state = {
   minScore: 0,           // slider
   spec: null,            // active search spec (see buildSpec*)
   results: [],           // currently displayed anime objects
+  renderLimit: PAGE_SIZE, // how many of `results` are painted as cards (chunked rendering)
   seenIds: new Set(),    // mal_ids already shown (dedupe across pages)
   nextPage: 1,
   hasNextPage: false,
@@ -957,10 +999,25 @@ function yearOf(anime) {
   if (anime.aired && anime.aired.from) return new Date(anime.aired.from).getFullYear();
   return "—";
 }
+/* Poster URLs are only ever taken from known anime-database
+   image CDNs (MyAnimeList for live Jikan data; the built-in
+   catalogue's entries point at the same family of CDNs). Any
+   other host is rejected and the gradient poster is used. */
+const POSTER_HOSTS = new Set([
+  "cdn.myanimelist.net", "s4.anilist.co", "cdn.anidb.net", "media.kitsu.app",
+  "cdn.anime-planet.com", "cdn.anisearch.com", "cdn.animenewsnetwork.com",
+]);
 function posterOf(anime) {
   const img = (anime.images && anime.images.jpg) || {};
   const url = img.large_image_url || img.image_url || img.small_image_url || "";
-  return /^https:\/\/cdn\.myanimelist\.net\//.test(url) ? url : "";
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return "";
+    return (POSTER_HOSTS.has(u.hostname) || /^img\d*\.anilist\.co$/.test(u.hostname)) ? url : "";
+  } catch (e) {
+    return "";
+  }
 }
 function titleOf(anime) {
   return anime.title_english || anime.title || "Untitled";
@@ -1319,6 +1376,18 @@ function fallbackGradient(anime) {
   const h = fallbackHue(anime);
   return `linear-gradient(150deg, hsl(${h} 72% 46%), hsl(${(h + 45) % 360} 78% 32%) 55%, hsl(${(h + 95) % 360} 65% 20%))`;
 }
+/* Paint the gradient-initial poster into a card's poster box.
+   Used both when an entry has no poster URL and as the swap-in
+   when a poster image fails to load, so a dead CDN link never
+   leaves a broken-image hole in the grid. */
+function paintGradientPoster(poster, anime) {
+  poster.classList.add("card-poster-fallback");
+  poster.style.background = fallbackGradient(anime);
+  const initial = el("span", "poster-initial",
+    (titleOf(anime).trim()[0] || "A").toUpperCase());
+  poster.insertBefore(initial, poster.firstChild);
+  return initial;
+}
 function normalizeTitleText(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -1334,7 +1403,21 @@ function findFallbackByTitle(rawTitle) {
 function searchFallbackCatalogue(spec) {
   const include = (spec.genreNames || []).map(s => s.toLowerCase());
   const exclude = new Set((spec.excludeGenreNames || []).map(s => s.toLowerCase()));
-  let pool = fallbackPool().filter(a => isSafe(a));
+  let pool = fallbackPool();
+  if (include.length) {
+    // Narrow through the genre index first: only entries carrying
+    // at least one included genre can match. The pool array itself
+    // is filtered (not the index), so pool order — and therefore
+    // the ranking of equally-scored results — is unchanged.
+    if (!genreIndex) genreIndex = buildGenreIndex();
+    const cand = new Set();
+    for (const name of include) {
+      const arr = genreIndex.get(name);
+      if (arr) for (const a of arr) cand.add(a);
+    }
+    pool = pool.filter(a => cand.has(a));
+  }
+  pool = pool.filter(a => isSafe(a));
   pool = pool.filter(a => !a.genres.some(g => exclude.has(g.name.toLowerCase())));
   if (spec.similarName) {
     const sim = normalizeTitleText(spec.similarName);
@@ -1352,9 +1435,6 @@ function searchFallbackCatalogue(spec) {
   pool = pool.filter(a => lengthMatches(a, spec));
   if (spec.minScore > 0) {
     pool = pool.filter(a => typeof a.score === "number" && a.score >= spec.minScore);
-  }
-  if (include.length) {
-    pool = pool.filter(a => a.genres.some(g => include.includes(g.name.toLowerCase())));
   }
   const hits = a => include.reduce((n, name) =>
     n + (a.genres.some(g => g.name.toLowerCase() === name) ? 1 : 0), 0);
@@ -1395,6 +1475,7 @@ async function runSearch(spec, { append = false } = {}) {
   if (!append) {
     state.spec = spec;
     state.results = [];
+    state.renderLimit = PAGE_SIZE;
     state.seenIds = new Set();
     state.nextPage = 1;
     state.hasNextPage = false;
@@ -1413,6 +1494,9 @@ async function runSearch(spec, { append = false } = {}) {
       const fresh = pageData.filter(a => !state.seenIds.has(a.mal_id));
       fresh.forEach(a => state.seenIds.add(a.mal_id));
       state.results.push(...fresh);
+      // An explicit Load More run paints everything it fetched;
+      // a fresh run paints only the first page (see renderCards).
+      if (append) state.renderLimit = state.results.length;
       state.hasNextPage = Boolean(json.pagination && json.pagination.has_next_page);
       state.nextPage += 1;
       pagesThisRun += 1;
@@ -1493,7 +1577,12 @@ function showResultsView(spec) {
 function renderCards() {
   const wrap = document.getElementById("cards");
   wrap.replaceChildren();
-  for (const anime of state.results) wrap.appendChild(cardElement(anime));
+  // Chunked painting: only the first `renderLimit` results become
+  // DOM nodes — a fallback search can match thousands of entries,
+  // and painting them all would freeze a phone. The Load More
+  // button reveals the next chunk straight from memory.
+  const list = state.results.slice(0, state.renderLimit);
+  for (const anime of list) wrap.appendChild(cardElement(anime));
 }
 
 function cardElement(anime) {
@@ -1506,17 +1595,23 @@ function cardElement(anime) {
   const src = posterOf(anime);
   if (src) {
     const img = document.createElement("img");
-    img.src = src;
     img.alt = titleOf(anime) + " poster";
     img.loading = "lazy";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    // If the poster CDN fails, swap back to the gradient poster
+    // instead of showing a broken image. (Handler is attached
+    // before `src` is set so a cached failure is caught too.)
+    img.addEventListener("error", () => {
+      img.remove();
+      paintGradientPoster(poster, anime);
+    });
+    img.src = src;
     poster.appendChild(img);
   } else {
-    // No poster available (built-in catalogue): a CSS-gradient
-    // poster with the title's initial — no external image needed.
-    poster.classList.add("card-poster-fallback");
-    poster.style.background = fallbackGradient(anime);
-    poster.appendChild(el("span", "poster-initial",
-      (titleOf(anime).trim()[0] || "A").toUpperCase()));
+    // No poster available: a CSS-gradient poster with the
+    // title's initial — no external image needed.
+    paintGradientPoster(poster, anime);
   }
 
   if (typeof anime.score === "number") {
@@ -1556,11 +1651,22 @@ function openModal(anime) {
   const src = posterOf(anime);
   const media = document.querySelector(".modal-media");
   if (src) {
+    // Same dead-link guard as the cards: if the poster fails to
+    // load, fall back to the gradient header rather than a
+    // broken image. (Handler set before `src`.)
+    img.onerror = () => {
+      img.onerror = null;
+      img.removeAttribute("src");
+      img.style.display = "none";
+      if (media) media.style.background = fallbackGradient(anime);
+    };
+    img.referrerPolicy = "no-referrer";
     img.src = src;
     img.style.display = "";
     if (media) media.style.background = "";
   } else {
-    // Built-in entry: no artwork — gradient header instead.
+    img.onerror = null;
+    // No artwork available — gradient header instead.
     img.removeAttribute("src");
     img.style.display = "none";
     if (media) media.style.background = fallbackGradient(anime);
@@ -1643,7 +1749,10 @@ function setBusy(busy) {
 }
 function updateLoadMore() {
   const btn = document.getElementById("load-more-btn");
-  btn.hidden = !(state.hasNextPage && state.results.length > 0);
+  // Visible when there is another live page to fetch OR more
+  // already-loaded results waiting to be painted (chunked cards).
+  btn.hidden = !((state.hasNextPage || state.renderLimit < state.results.length)
+    && state.results.length > 0);
 }
 
 /* ---------- Card tilt (desktop pointers only) ---------- */
@@ -1760,7 +1869,16 @@ function initControls() {
     }
   });
   document.getElementById("load-more-btn").addEventListener("click", () => {
-    if (state.spec && !state.loading) runSearch(state.spec, { append: true });
+    if (state.loading) return;
+    if (state.renderLimit < state.results.length) {
+      // More results are already in memory (chunked rendering) —
+      // reveal the next page of cards instantly, no network needed.
+      state.renderLimit = Math.min(state.results.length, state.renderLimit + PAGE_SIZE);
+      renderCards();
+      updateLoadMore();
+      return;
+    }
+    if (state.spec) runSearch(state.spec, { append: true });
   });
 
   document.getElementById("modal-close").addEventListener("click", closeModal);
